@@ -7,7 +7,7 @@ import { getWelcomeConfig, updateWelcomeConfig } from './database.js';
 export const SETUP_THEMES = {
   dark: {
     label: 'Dark Duo',
-    category: '🎮 Nox Busted',
+    category: '🎮 ItzNox',
     welcome: '👋welcome',
     tickets: '🎫tickets',
     music: '🎵Music Lounge',
@@ -15,7 +15,7 @@ export const SETUP_THEMES = {
   },
   red: {
     label: 'Shield Red',
-    category: '🛡️ Nox Busted',
+    category: '🛡️ ItzNox',
     welcome: '🛡️welcome',
     tickets: '🎫tickets',
     music: '🎵Music Lounge',
@@ -23,7 +23,7 @@ export const SETUP_THEMES = {
   },
   minimal: {
     label: 'Clean Minimal',
-    category: 'Nox Busted',
+    category: 'ItzNox',
     welcome: 'welcome',
     tickets: 'tickets',
     music: 'music-lounge',
@@ -34,13 +34,13 @@ export const SETUP_THEMES = {
 async function ensureCategory(guild, theme) {
   // Reuse an existing Nox category regardless of its theme prefix.
   const existing = guild.channels.cache.find(
-    (c) => c.type === ChannelType.GuildCategory && c.name.toLowerCase().includes('nox busted'),
+    (c) => c.type === ChannelType.GuildCategory && (c.name.toLowerCase().includes('nox busted') || c.name.toLowerCase().includes('itznox')),
   );
   if (existing) return { channel: existing, created: false };
   const channel = await guild.channels.create({
     name: theme.category,
     type: ChannelType.GuildCategory,
-    reason: 'Nox Busted /setup',
+    reason: 'ItzNox /setup',
   });
   return { channel, created: true };
 }
@@ -56,7 +56,7 @@ async function ensureChannel(guild, category, name, type, matchText) {
     name,
     type,
     parent: category.id,
-    reason: 'Nox Busted /setup',
+    reason: 'ItzNox /setup',
   });
   return { channel, created: true };
 }

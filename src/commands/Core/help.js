@@ -79,7 +79,7 @@ export async function createInitialHelpMenu(client) {
     const botName = client?.user?.username || "Bot";
     const embed = createEmbed({
         title: `📖 ${botName} Help`,
-        description: '**🎮 Nox Busted — the all-rounder bot for your server!**\nEconomy, leveling, tickets, music, giveaways, birthdays, welcome & verification, reaction roles, server stats and handy utilities — everything a community needs in one bot.\n🛡️ Moderation, logging, anti-nuke and automod are handled by our security partner bot, **ItzMeekly**.\n\nSet up your server, pick what to enable, then browse commands below.',
+        description: '**🎮 ItzNox — the all-rounder bot for your server!**\nEconomy, leveling, tickets, music, giveaways, birthdays, welcome & verification, reaction roles, server stats and handy utilities — everything a community needs in one bot.\n🛡️ Moderation, logging, anti-nuke and automod are handled by our security partner bot, **ItzMeekly**.\n\nSet up your server, pick what to enable, then browse commands below.',
         color: 'primary',
         thumbnail: client.user?.displayAvatarURL?.({ size: 1024 }),
         fields: [

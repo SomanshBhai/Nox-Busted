@@ -71,8 +71,8 @@ export const botConfig = {
     prefix: process.env.PREFIX || "!",
 
     // Partner security bot (ItzMeekly) — cross-invited automatically:
-    // when Nox Busted joins a server it posts ItzMeekly's invite link
-    // there (and ItzMeekly does the same for Nox Busted).
+    // when ItzNox joins a server it posts ItzMeekly's invite link
+    // there (and ItzMeekly does the same for ItzNox).
     partnerClientId: process.env.PARTNER_CLIENT_ID || "1555141717789909012",
     partnerName: "ItzMeekly",
   },
@@ -164,7 +164,7 @@ export const botConfig = {
     },
     footer: {
       // Default footer text used in bot embeds.
-      text: "Nox Busted",
+      text: "ItzNox",
       // Footer icon URL (null = no icon).
       icon: null,
     },

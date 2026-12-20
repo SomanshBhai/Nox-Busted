@@ -66,7 +66,7 @@ export async function chatWithAI({ apiKey, provider, model, message, systemPromp
       Authorization: `Bearer ${apiKey}`,
       'Content-Type': 'application/json',
       // Explicit UA: some provider edges (Cloudflare) reject default UAs.
-      'User-Agent': 'NoxBusted/1.0 (Discord bot; +https://github.com/SomanshBhai/Nox-Busted)',
+      'User-Agent': 'ItzNox/1.0 (Discord bot; +https://github.com/SomanshBhai/Nox-Busted)',
     },
     body: JSON.stringify({
       model: chosenModel,
@@ -92,7 +92,7 @@ export async function chatWithAI({ apiKey, provider, model, message, systemPromp
 }
 
 export const AI_SYSTEM_PROMPT =
-  'You are Nox Busted, a friendly Discord assistant. Answer helpfully and concisely in plain Discord-friendly text. Do not mention being an AI model unless asked.';
+  'You are ItzNox, a friendly Discord assistant. Answer helpfully and concisely in plain Discord-friendly text. Do not mention being an AI model unless asked.';
 
 export const AI_KEY_GUIDE = [
   '**Get your own free API key (takes 1 minute):**',

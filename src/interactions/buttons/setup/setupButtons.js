@@ -61,7 +61,7 @@ function themeStep(themeKey) {
         .setStyle(ButtonStyle.Primary),
       new ButtonBuilder()
         .setCustomId(`${PREFIX}${themeKey}_self`)
-        .setLabel('Setup Nox Busted only')
+        .setLabel('Setup ItzNox only')
         .setStyle(ButtonStyle.Secondary),
       new ButtonBuilder()
         .setCustomId(`${PREFIX}${themeKey}_partner`)
@@ -110,7 +110,7 @@ function scopeStep(themeKey, choice) {
             ? 'Add the 2nd bot — ItzMeekly'
             : choice === 'both'
               ? 'Setup complete — both bots'
-              : 'Setup complete — Nox Busted',
+              : 'Setup complete — ItzNox',
         description: lines.join('\n'),
         color: 'success',
       });

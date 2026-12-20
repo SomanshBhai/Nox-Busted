@@ -18,7 +18,7 @@ export default {
       await setGuildConfig(client, guild.id, config);
 
       // Cross-invite: automatically post the partner security bot's
-      // invite so adding Nox Busted also brings ItzMeekly. (Discord
+      // invite so adding ItzNox also brings ItzMeekly. (Discord
       // still requires an admin to confirm the second bot's OAuth —
       // no bot can install another bot on its own.)
       try {
@@ -32,7 +32,7 @@ export default {
             (canSend(guild.systemChannel) ? guild.systemChannel : null) ||
             guild.channels.cache.find(canSend);
           await channel?.send(
-            `🎮 Thanks for adding **Nox Busted** (all-rounder)!\n` +
+            `🎮 Thanks for adding **ItzNox** (all-rounder)!\n` +
               `Complete the setup by also adding my partner security bot **ItzMeekly** (anti-nuke, automod, moderation):\n` +
               `${partnerLink}\n` +
               `Discord will ask an admin to confirm — one click and both bots are in.`,
