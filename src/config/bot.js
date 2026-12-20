@@ -40,7 +40,7 @@ export const botConfig = {
     activities: [
       {
         name: "Custom Status", // required by Discord API, not shown in the client
-        state: "!help · Economy • Tickets • Music • Levels", // this is what people actually see
+        state: "!help · Play, Economy, Music & Fun", // this is what people actually see
         type: 4,               // Custom status
         // Green gamepad emoji (uploaded to the test server) shown as the
         // status icon in the member list — same emoji on both bots.
