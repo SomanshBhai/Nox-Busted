@@ -7,6 +7,7 @@ import { logEvent, EVENT_TYPES } from '../services/loggingService.js';
 import { getServerCounters, updateCounter } from '../services/serverstatsService.js';
 import { setBirthday as dbSetBirthday } from '../utils/database.js';
 import { logger } from '../utils/logger.js';
+import { createWelcomeCard } from '../utils/imageCards.js';
 
 export default {
   name: Events.GuildMemberAdd,
@@ -52,28 +53,54 @@ export default {
                         content: messageContent || welcomeMessage
                     });
                 } else {
-                    const embed = new EmbedBuilder()
-                        .setColor(welcomeConfig.welcomeEmbed?.color || getColor('success'))
-                        .setTitle(embedTitle)
-                        .setDescription(welcomeMessage)
-                        .setThumbnail(user.displayAvatarURL())
-                        .addFields(
-                            { name: 'User', value: `${user.tag} (${user.id})`, inline: true },
-                            { name: 'Member Count', value: guild.memberCount.toString(), inline: true }
-                        )
-                        .setTimestamp()
-                        .setFooter({ text: embedFooter });
-                    
-                    if (welcomeConfig.welcomeImage) {
-                        embed.setImage(welcomeConfig.welcomeImage);
-                    } else if (welcomeConfig.welcomeEmbed?.image?.url) {
-                        embed.setImage(welcomeConfig.welcomeEmbed.image.url);
+                    // Generated welcome image card (Lvly-style) unless the
+                    // server configured its own welcome image above.
+                    let cardSent = false;
+                    if (
+                        !welcomeConfig.welcomeImage &&
+                        !welcomeConfig.welcomeEmbed?.image?.url &&
+                        permissions.has(PermissionFlagsBits.AttachFiles)
+                    ) {
+                        try {
+                            const card = await createWelcomeCard({
+                                user,
+                                guild,
+                                memberCount: guild.memberCount,
+                            });
+                            await channel.send({
+                                content: messageContent || welcomeMessage,
+                                files: [{ attachment: card, name: 'welcome.png' }],
+                            });
+                            cardSent = true;
+                        } catch (cardError) {
+                            logger.warn('Welcome card generation failed, falling back to embed:', cardError.message);
+                        }
                     }
-                    
-                    await channel.send({ 
-                        content: messageContent,
-                        embeds: [embed] 
-                    });
+
+                    if (!cardSent) {
+                        const embed = new EmbedBuilder()
+                            .setColor(welcomeConfig.welcomeEmbed?.color || getColor('success'))
+                            .setTitle(embedTitle)
+                            .setDescription(welcomeMessage)
+                            .setThumbnail(user.displayAvatarURL())
+                            .addFields(
+                                { name: 'User', value: `${user.tag} (${user.id})`, inline: true },
+                                { name: 'Member Count', value: guild.memberCount.toString(), inline: true }
+                            )
+                            .setTimestamp()
+                            .setFooter({ text: embedFooter });
+
+                        if (welcomeConfig.welcomeImage) {
+                            embed.setImage(welcomeConfig.welcomeImage);
+                        } else if (welcomeConfig.welcomeEmbed?.image?.url) {
+                            embed.setImage(welcomeConfig.welcomeEmbed.image.url);
+                        }
+
+                        await channel.send({
+                            content: messageContent,
+                            embeds: [embed]
+                        });
+                    }
                 }
             }
         }

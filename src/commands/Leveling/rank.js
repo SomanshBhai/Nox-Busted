@@ -4,6 +4,7 @@ import { TitanBotError, ErrorTypes } from '../../utils/errorHandler.js';
 import { getUserLevelData, getLevelingConfig, getXpForLevel } from '../../services/leveling/leveling.js';
 
 import { InteractionHelper } from '../../utils/interactionHelper.js';
+import { createRankCard } from '../../utils/imageCards.js';
 export default {
   data: new SlashCommandBuilder()
     .setName('rank')
@@ -55,6 +56,27 @@ export default {
     };
 
     const xpNeeded = getXpForLevel(safeUserData.level + 1);
+
+    // Lvly-style image rank card first; text progress embed if it fails.
+    try {
+      const card = await createRankCard({
+        user: targetUser,
+        displayName: member.displayName,
+        level: safeUserData.level,
+        xp: safeUserData.xp,
+        xpNeeded,
+        mode: 'rank',
+      });
+      await InteractionHelper.safeEditReply(interaction, {
+        content: `**${member.displayName}** — Level ${safeUserData.level}`,
+        files: [{ attachment: card, name: 'rank.png' }],
+      });
+      logger.debug(`Rank checked for user ${targetUser.id} in guild ${interaction.guildId}`);
+      return;
+    } catch (cardError) {
+      logger.warn('Rank card generation failed, falling back to embed:', cardError.message);
+    }
+
     const progress = xpNeeded > 0 ? Math.floor((safeUserData.xp / xpNeeded) * 100) : 0;
     const progressBar = createProgressBar(progress, 20);
 

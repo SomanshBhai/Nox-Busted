@@ -6,6 +6,7 @@ import { logEvent, EVENT_TYPES } from '../loggingService.js';
 import { formatLogLine } from '../../utils/logging/logEmbeds.js';
 import { Mutex } from '../../utils/mutex.js';
 import { wrapServiceBoundary } from '../../utils/errorHandler.js';
+import { createRankCard } from '../../utils/imageCards.js';
 
 /**
  * Award XP to a member. Returns null when XP is skipped (disabled/invalid amount).
@@ -120,7 +121,7 @@ async function sendLevelUpAnnouncement(guild, member, levelData, config) {
     }
 
     const permissions = levelUpChannel.permissionsFor(guild.members.me);
-    if (!permissions || !permissions.has(['SendMessages', 'EmbedLinks'])) {
+    if (!permissions || !permissions.has(['SendMessages'])) {
       logger.warn(`Missing permissions to send levelup message in ${levelUpChannel.id}`);
       return;
     }
@@ -131,9 +132,26 @@ async function sendLevelUpAnnouncement(guild, member, levelData, config) {
       .replace(/{xp}/g, levelData.xp)
       .replace(/{xpNeeded}/g, getXpForLevel(levelData.level + 1));
 
-    await levelUpChannel.send(message).catch(error => {
-      logger.error(`Failed to send level up message in channel ${levelUpChannel.id}:`, error);
-    });
+    // Lvly-style image card first; plain text message if generation fails.
+    try {
+      const card = await createRankCard({
+        user: member.user,
+        displayName: member.displayName || member.user.username,
+        level: levelData.level,
+        xp: levelData.xp,
+        xpNeeded: getXpForLevel(levelData.level + 1),
+        mode: 'levelup',
+      });
+      await levelUpChannel.send({
+        content: message,
+        files: [{ attachment: card, name: 'level-up.png' }],
+      });
+    } catch (cardError) {
+      logger.warn('Level-up card generation failed, sending text fallback:', cardError.message);
+      await levelUpChannel.send(message).catch(error => {
+        logger.error(`Failed to send level up message in channel ${levelUpChannel.id}:`, error);
+      });
+    }
   } catch (error) {
     logger.error('Error sending level up announcement:', error);
   }
