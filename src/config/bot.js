@@ -1,5 +1,21 @@
 import { logger } from '../utils/logger.js';
 
+// Feature toggles can be overridden with DISABLED_FEATURES (comma-separated
+// feature keys, e.g. DISABLED_FEATURES=moderation,logging). This deployment
+// is the all-rounder bot: moderation/logging/anti-nuke/automod belong to the
+// security bot (Somansh1nonly / Meekly), so they default to disabled here.
+const disabledFeatures = new Set(
+  (process.env.DISABLED_FEATURES || "")
+    .split(",")
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean)
+);
+
+function featureEnabled(name, defaultValue = true) {
+  if (disabledFeatures.has(String(name).toLowerCase())) return false;
+  return defaultValue;
+}
+
 export const botConfig = {
   // =========================
   // BOT PRESENCE (what users see under the bot name)
@@ -24,7 +40,7 @@ export const botConfig = {
     activities: [
       {
         name: "Custom Status", // required by Discord API, not shown in the client
-        state: "stalking",     // this is what people actually see
+        state: "!help · Economy • Tickets • Music • Levels", // this is what people actually see
         type: 4,               // Custom
       },
     ],
@@ -449,31 +465,34 @@ export const botConfig = {
   // Set any feature to `false` to disable it globally.
   features: {
     // Core systems.
-    economy: true,
-    leveling: true,
-    moderation: true,
-    logging: true,
-    welcome: true,
+    economy: featureEnabled("economy"),
+    leveling: featureEnabled("leveling"),
+    // Owned by the security bot in this two-bot setup (default off here).
+    // Re-enable with ENABLED defaults by removing the `false` or by not
+    // listing them in DISABLED_FEATURES after flipping the default.
+    moderation: featureEnabled("moderation", false),
+    logging: featureEnabled("logging", false),
+    welcome: featureEnabled("welcome"),
 
     // Community engagement systems.
-    tickets: true,
-    giveaways: true,
-    birthday: true,
-    counter: true,
+    tickets: featureEnabled("tickets"),
+    giveaways: featureEnabled("giveaways"),
+    birthday: featureEnabled("birthday"),
+    counter: featureEnabled("counter"),
 
     // Security and self-service systems.
-    verification: true,
-    reactionRoles: true,
-    joinToCreate: true,
+    verification: featureEnabled("verification"),
+    reactionRoles: featureEnabled("reactionRoles"),
+    joinToCreate: featureEnabled("joinToCreate"),
 
     // Utility/quality-of-life modules.
-    voice: true,
-    search: true,
-    tools: true,
-    utility: true,
-    community: true,
-    fun: true,
-    music: true,
+    voice: featureEnabled("voice"),
+    search: featureEnabled("search"),
+    tools: featureEnabled("tools"),
+    utility: featureEnabled("utility"),
+    community: featureEnabled("community"),
+    fun: featureEnabled("fun"),
+    music: featureEnabled("music"),
   },
 };
 
@@ -498,7 +517,10 @@ export function validateConfig(config) {
     errors.push("Client ID is required (CLIENT_ID environment variable)");
   }
 
-  if (process.env.NODE_ENV === 'production') {
+  // ALLOW_IN_MEMORY_DB=true lets hosts without PostgreSQL (e.g. free bot
+  // hosting for testing) run with the in-memory fallback. Data is then lost
+  // on restart — the bot already warns about this at startup.
+  if (process.env.NODE_ENV === 'production' && process.env.ALLOW_IN_MEMORY_DB !== 'true') {
     // A full connection URL (DATABASE_URL / POSTGRES_URL) satisfies all Postgres
     // requirements, matching how src/config/database/postgres.js resolves the pool config.
     const hasConnectionUrl = Boolean(process.env.POSTGRES_URL || process.env.DATABASE_URL);

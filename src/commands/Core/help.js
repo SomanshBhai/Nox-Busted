@@ -78,14 +78,14 @@ export async function createInitialHelpMenu(client) {
     const botName = client?.user?.username || "Bot";
     const embed = createEmbed({
         title: `📖 ${botName} Help`,
-        description: 'Set up your server, pick what to enable, then browse commands below.',
+        description: '**🎮 Nox Busted — the all-rounder bot for your server!**\nEconomy, leveling, tickets, music, giveaways, birthdays, welcome & verification, reaction roles, server stats and handy utilities — everything a community needs in one bot.\n🛡️ Moderation, logging, anti-nuke and automod are handled by our security partner bot, **Somansh1nonly**.\n\nSet up your server, pick what to enable, then browse commands below.',
         color: 'primary',
         thumbnail: client.user?.displayAvatarURL?.({ size: 1024 }),
         fields: [
             {
                 name: '🚀 Getting Started',
                 value: [
-                    '**1. Launch setup** — Run `/configwizard` to configure prefix, mod role, and logs.',
+                    '**1. Launch setup** — Run `/configwizard` to configure your prefix and server settings.',
                     '**2. Enable systems** — Use `/commands dashboard` to turn categories on or off.',                    '**3. Browse commands** — Use the menu below to view categories and commands.',
                 ].join('\n'),
                 inline: false,
@@ -101,7 +101,7 @@ export async function createInitialHelpMenu(client) {
             },
             {
                 name: '\u200B',
-                value: `-# ${botName} is [open source](https://youtu.be/1jCZX8s3bJE?si=NPOYx-vxVE1I5vJK)`,
+                value: `-# 🎮 ${botName} (all-rounder) + 🛡️ Somansh1nonly (security) — two bots, zero overlap.`,
                 inline: false,
             },
         ],

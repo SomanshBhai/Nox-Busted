@@ -3,7 +3,7 @@ import path from 'path';
 import { fileURLToPath, pathToFileURL } from 'url';
 import { Collection } from 'discord.js';
 import { logger } from '../../utils/logger.js';
-import botConfig from '../../config/bot.js';
+import botConfig, { isCommandCategoryEnabled } from '../../config/bot.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -67,7 +67,15 @@ export async function loadCommands(client) {
             const commandName = path.basename(filePath, '.js');
             const commandDir = path.dirname(filePath);
             const category = path.basename(commandDir);
-            
+
+            // Skip disabled categories entirely (e.g. Moderation/Logging are
+            // owned by the security bot in the two-bot setup) so their slash
+            // commands are neither loaded nor registered with Discord.
+            if (!isCommandCategoryEnabled(category)) {
+                logger.info(`Skipped disabled-category command: ${commandName} (category: ${category})`);
+                continue;
+            }
+
             const commandModule = await import(`file://${filePath}`);
             const command = commandModule.default || commandModule;
             
