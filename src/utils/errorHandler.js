@@ -50,6 +50,9 @@ export class ItzNoxError extends Error {
     }
 }
 
+// Backwards-compatible alias for older modules still importing the old name.
+export { ItzNoxError as TitanBotError };
+
 // Discord API error codes that indicate a permission problem rather than a bug.
 const DISCORD_PERMISSION_CODES = new Set([
     50001, // Missing Access
