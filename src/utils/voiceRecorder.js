@@ -1,11 +1,10 @@
 // voiceRecorder.js — record a voice channel for up to 5 minutes and
-// send the result back as an MP3. Uses @discordjs/voice receiver +
-// opus-decoder (wasm) + lamejs (pure JS encoder): no native builds,
-// so it installs cleanly on free hosting images.
+// send the result back as a WAV file. Uses @discordjs/voice receiver +
+// opus-decoder (wasm): no native builds, so it installs cleanly on
+// free hosting images.
 
 import { joinVoiceChannel, EndBehaviorType, getVoiceConnection } from '@discordjs/voice';
 import { OpusDecoder } from 'opus-decoder';
-import lamejs from 'lamejs';
 import { logger } from './logger.js';
 
 export const MAX_RECORD_SECONDS = 300;
@@ -54,23 +53,37 @@ async function mixPacket(session, userId, opusPacket) {
   }
 }
 
-function encodeMp3(session) {
-  const encoder = new lamejs.Mp3Encoder(1, SAMPLE_RATE, 64);
-  const chunks = [];
-  const total = session.mix ? session.mix.length : 0;
-  const CHUNK = 1152;
-  for (let off = 0; off < total; off += CHUNK) {
-    const slice = session.mix.subarray(off, Math.min(off + CHUNK, total));
-    const int16 = new Int16Array(slice.length);
-    for (let i = 0; i < slice.length; i++) {
-      int16[i] = Math.max(-32768, Math.min(32767, Math.round(slice[i] * 32767)));
-    }
-    const data = encoder.encodeBuffer(int16);
-    if (data.length) chunks.push(Buffer.from(data));
+// WAV (16kHz mono 16-bit) — same format as ItzMeekly's recorder, well
+// under Discord's upload limit at the 5-minute cap (~9.6 MB). No encoder
+// dependency (lamejs breaks under ESM), so this is dependency-free.
+export function encodeWav(session) {
+  const mix = session.mix || new Float32Array(0);
+  const OUT_RATE = 16000;
+  const factor = Math.round(SAMPLE_RATE / OUT_RATE); // 3
+  const outCount = Math.floor(mix.length / factor);
+  const data = Buffer.alloc(outCount * 2);
+  for (let i = 0; i < outCount; i++) {
+    let sum = 0;
+    for (let j = 0; j < factor; j++) sum += mix[i * factor + j] || 0;
+    const v = sum / factor;
+    const clamped = Math.max(-32768, Math.min(32767, Math.round(v * 32767)));
+    data.writeInt16LE(clamped, i * 2);
   }
-  const end = encoder.flush();
-  if (end.length) chunks.push(Buffer.from(end));
-  return Buffer.concat(chunks);
+  const header = Buffer.alloc(44);
+  header.write('RIFF', 0);
+  header.writeUInt32LE(36 + data.length, 4);
+  header.write('WAVE', 8);
+  header.write('fmt ', 12);
+  header.writeUInt32LE(16, 16);
+  header.writeUInt16LE(1, 20); // PCM
+  header.writeUInt16LE(1, 22); // mono
+  header.writeUInt32LE(OUT_RATE, 24);
+  header.writeUInt32LE(OUT_RATE * 2, 28);
+  header.writeUInt16LE(2, 32);
+  header.writeUInt16LE(16, 34);
+  header.write('data', 36);
+  header.writeUInt32LE(data.length, 40);
+  return Buffer.concat([header, data]);
 }
 
 async function finishSession(guildId, { announceChannel = null } = {}) {
@@ -87,14 +100,14 @@ async function finishSession(guildId, { announceChannel = null } = {}) {
   try { session.connection.destroy(); } catch { /* already gone */ }
   try { session.decoder.free?.(); } catch { /* ignore */ }
 
-  const mp3 = encodeMp3(session);
+  const wav = encodeWav(session);
   session.mix = null;
 
   const result = {
-    buffer: mp3,
+    buffer: wav,
     durationSeconds: durationSec,
     participantNames,
-    filename: `recording-${new Date().toISOString().replace(/[:.]/g, '-')}.mp3`,
+    filename: `recording-${new Date().toISOString().replace(/[:.]/g, '-')}.wav`,
   };
 
   if (announceChannel) {
@@ -102,7 +115,7 @@ async function finishSession(guildId, { announceChannel = null } = {}) {
       .send({
         content:
           `⏹️ **Recording finished** (${durationSec}s${participantNames ? ` · ${participantNames}` : ''})`,
-        files: [{ attachment: mp3, name: result.filename }],
+        files: [{ attachment: wav, name: result.filename }],
       })
       .catch((e) => logger.warn('Auto-stop recording upload failed:', e.message));
   }
