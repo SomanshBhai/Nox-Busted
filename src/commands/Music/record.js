@@ -1,4 +1,4 @@
-import { SlashCommandBuilder, AttachmentBuilder, MessageFlags } from 'discord.js';
+import { SlashCommandBuilder, AttachmentBuilder, ChannelType, MessageFlags } from 'discord.js';
 import { logger } from '../../utils/logger.js';
 import {
   MAX_RECORD_SECONDS,
@@ -9,11 +9,20 @@ import {
 
 export default {
   data: new SlashCommandBuilder()
-    .setName('record')
-    .setDescription('Record the voice channel (max 5 minutes)')
+    .setName('recordvoice')
+    .setDescription('Record a voice channel (max 5 minutes)')
     .setDMPermission(false)
     .addSubcommand((sub) =>
-      sub.setName('start').setDescription('Start recording your voice channel (max 5 min)'),
+      sub
+        .setName('start')
+        .setDescription('Start recording a voice channel (max 5 min)')
+        .addChannelOption((opt) =>
+          opt
+            .setName('channel')
+            .setDescription('Voice channel to record (default: the one you are in)')
+            .addChannelTypes(ChannelType.GuildVoice)
+            .setRequired(false),
+        ),
     )
     .addSubcommand((sub) =>
       sub.setName('stop').setDescription('Stop recording and get the audio file'),
@@ -32,17 +41,18 @@ export default {
       await interaction.reply({
         content: state
           ? `🔴 Recording in **${state.voiceChannelName}** — ${state.elapsedSeconds}s elapsed, ${state.remainingSeconds}s left (max ${MAX_RECORD_SECONDS}s).`
-          : 'No recording is running. Use `/record start` while you are in a voice channel.',
+          : 'No recording is running. Use `/recordvoice start` and pick a voice channel.',
         flags: MessageFlags.Ephemeral,
       });
       return;
     }
 
     if (sub === 'start') {
-      const voiceChannel = interaction.member?.voice?.channel;
+      const voiceChannel =
+        interaction.options.getChannel('channel') || interaction.member?.voice?.channel;
       if (!voiceChannel) {
         await interaction.reply({
-          content: 'Join a voice channel first, then run `/record start`.',
+          content: 'Pick a voice channel with the `channel` option, or join one first, then run `/recordvoice start`.',
           flags: MessageFlags.Ephemeral,
         });
         return;
@@ -53,7 +63,7 @@ export default {
         await interaction.editReply(
           `🔴 **Recording started** in **${voiceChannel.name}** — recording for up to ${MAX_RECORD_SECONDS / 60} minutes.\n` +
             `⚠️ Everyone in voice is being recorded. Please make sure they know.\n` +
-            `Run \`/record stop\` to finish and get the audio file.`,
+            `Run \`/recordvoice stop\` to finish and get the audio file.`,
         );
       } catch (error) {
         logger.warn('Record start failed:', error.message);
