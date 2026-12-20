@@ -1,7 +1,7 @@
 {
-  "name": "titanbot",
-  "version": "2.1.0",
-  "description": "Modular Ultimate Community Bot by Touchpoint Support",
+  "name": "itznox",
+  "version": "2.2.0",
+  "description": "ItzNox — all-rounder Discord bot (Dark Duo) by Somansh. Partner security bot: ItzMeekly.",
   "main": "src/app.js",
   "type": "module",
   "scripts": {
