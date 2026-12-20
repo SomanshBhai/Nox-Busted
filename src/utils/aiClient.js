@@ -5,7 +5,8 @@
 const PROVIDERS = {
   groq: {
     endpoint: 'https://api.groq.com/openai/v1/chat/completions',
-    defaultModel: 'llama-3.3-70b-versatile',
+    // Cheap/fast chat model (low token burn); override with AI_MODEL.
+    defaultModel: 'openai/gpt-oss-20b',
     label: 'Groq',
   },
   google: {
@@ -64,6 +65,8 @@ export async function chatWithAI({ apiKey, provider, model, message, systemPromp
     headers: {
       Authorization: `Bearer ${apiKey}`,
       'Content-Type': 'application/json',
+      // Explicit UA: some provider edges (Cloudflare) reject default UAs.
+      'User-Agent': 'NoxBusted/1.0 (Discord bot; +https://github.com/SomanshBhai/Nox-Busted)',
     },
     body: JSON.stringify({
       model: chosenModel,
