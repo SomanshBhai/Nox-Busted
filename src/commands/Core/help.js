@@ -119,8 +119,8 @@ export async function createInitialHelpMenu(client) {
         .setStyle(ButtonStyle.Danger);
 
     const supportButton = new ButtonBuilder()
-        .setLabel("Support Server")
-        .setURL("https://discord.gg/QnWNz2dKCE")
+        .setLabel("YouTube")
+        .setURL("https://www.youtube.com/@SomanshEdits2013")
         .setStyle(ButtonStyle.Link);
 
     const selectRow = createSelectMenu(
@@ -141,7 +141,6 @@ export async function createInitialHelpMenu(client) {
 }
 
 export default {
-    slashOnly: true,
     data: new SlashCommandBuilder()
         .setName("help")
         .setDescription("Displays the help menu with all available commands"),

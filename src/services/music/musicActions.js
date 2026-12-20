@@ -13,6 +13,7 @@ import {
     getQueuePageSize,
 } from './musicEmbeds.js';
 import { refreshPlayerMessage } from './playerHandler.js';
+import { logger } from '../../utils/logger.js';
 import { getGuildConfig, setGuildConfig } from '../config/guildConfig.js';
 
 const YOUTUBE_URL_PATTERN = /(?:youtube\.com|youtu\.be)/i;
@@ -88,7 +89,30 @@ async function waitForPlayerConnection(player) {
 
 async function startPlayback(player) {
     await waitForPlayerConnection(player);
-    await player.play();
+    try {
+        await player.play();
+    } catch (error) {
+        // One retry: if the first attempt failed before shifting a track
+        // (connection check) this plays it; if it failed after shifting,
+        // this advances to the next queued track instead of dying.
+        logger.warn(`Playback start failed (${error.message}), retrying once.`);
+        await player.play();
+    }
+}
+
+async function resolveWithRetry(client, query, requester) {
+    const attempts = [{}, { source: 'ytsearch' }, { source: 'soundcloud' }];
+    let lastError = null;
+    for (const extra of attempts) {
+        try {
+            const result = await client.riffy.resolve({ query, requester, ...extra });
+            if (result?.tracks?.length) return result;
+            lastError = new Error('No results found for that query.');
+        } catch (error) {
+            lastError = error;
+        }
+    }
+    throw lastError || new Error('No results found for that query.');
 }
 
 export function getPlayer(client, guildId) {
@@ -207,10 +231,7 @@ export async function playQuery(client, interaction, query) {
 
     const { player, guildData } = await ensurePlayer(client, interaction);
 
-    const result = await client.riffy.resolve({
-        query,
-        requester: interaction.user,
-    });
+    const result = await resolveWithRetry(client, query, interaction.user);
 
     const { loadType, tracks, playlistInfo } = result;
 
