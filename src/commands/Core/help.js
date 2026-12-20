@@ -9,6 +9,7 @@ import { createEmbed } from "../../utils/embeds.js";
 import {
     createSelectMenu,
 } from "../../utils/components.js";
+import { getPartnerInviteLink } from '../../config/bot.js';
 import fs from "fs/promises";
 import path from "path";
 import { fileURLToPath } from "url";
@@ -78,7 +79,7 @@ export async function createInitialHelpMenu(client) {
     const botName = client?.user?.username || "Bot";
     const embed = createEmbed({
         title: `📖 ${botName} Help`,
-        description: '**🎮 Nox Busted — the all-rounder bot for your server!**\nEconomy, leveling, tickets, music, giveaways, birthdays, welcome & verification, reaction roles, server stats and handy utilities — everything a community needs in one bot.\n🛡️ Moderation, logging, anti-nuke and automod are handled by our security partner bot, **Somansh1nonly**.\n\nSet up your server, pick what to enable, then browse commands below.',
+        description: '**🎮 Nox Busted — the all-rounder bot for your server!**\nEconomy, leveling, tickets, music, giveaways, birthdays, welcome & verification, reaction roles, server stats and handy utilities — everything a community needs in one bot.\n🛡️ Moderation, logging, anti-nuke and automod are handled by our security partner bot, **ItzMeekly**.\n\nSet up your server, pick what to enable, then browse commands below.',
         color: 'primary',
         thumbnail: client.user?.displayAvatarURL?.({ size: 1024 }),
         fields: [
@@ -101,7 +102,7 @@ export async function createInitialHelpMenu(client) {
             },
             {
                 name: '\u200B',
-                value: `-# 🎮 ${botName} (all-rounder) + 🛡️ Somansh1nonly (security) — two bots, zero overlap.`,
+                value: `-# 🎮 ${botName} (all-rounder) + 🛡️ ItzMeekly (security) — two bots, zero overlap. [Add ItzMeekly](${getPartnerInviteLink()})`,
                 inline: false,
             },
         ],

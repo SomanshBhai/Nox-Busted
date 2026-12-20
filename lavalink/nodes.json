@@ -7,24 +7,24 @@
     "name": "Serenetia"
   },
   {
-    "host": "lavalink.jirayu.net",
+    "host": "freelavalinkvinster.in",
     "port": 443,
     "password": "youshallnotpass",
     "secure": true,
-    "name": "Jirayu"
+    "name": "Vinster"
   },
   {
-    "host": "lava-v4.millohost.my.id",
+    "host": "lavalink.naig.me",
     "port": 443,
-    "password": "https://discord.gg/mjS5J2K3ep",
+    "password": "naig1229",
     "secure": true,
-    "name": "MilloHost"
+    "name": "Naig"
   },
   {
     "host": "lavalink-v4.triniumhost.com",
     "port": 443,
     "password": "free",
     "secure": true,
-    "name": "TriniumHost"
+    "name": "Trinium"
   }
 ]

@@ -3,7 +3,7 @@ import { logger } from '../utils/logger.js';
 // Feature toggles can be overridden with DISABLED_FEATURES (comma-separated
 // feature keys, e.g. DISABLED_FEATURES=moderation,logging). This deployment
 // is the all-rounder bot: moderation/logging/anti-nuke/automod belong to the
-// security bot (Somansh1nonly / Meekly), so they default to disabled here.
+// security bot (ItzMeekly), so they default to disabled here.
 const disabledFeatures = new Set(
   (process.env.DISABLED_FEATURES || "")
     .split(",")
@@ -40,7 +40,7 @@ export const botConfig = {
     activities: [
       {
         name: "Custom Status", // required by Discord API, not shown in the client
-        state: "!help · Economy • Tickets • Music • Levels", // this is what people actually see
+        state: "🎮 !help · Economy • Tickets • Music • Levels", // this is what people actually see
         type: 4,               // Custom
       },
     ],
@@ -69,6 +69,12 @@ export const botConfig = {
     // Command prefix for text-based commands (e.g., "!" for "!ping").
     // Supports both slash commands and prefix commands.
     prefix: process.env.PREFIX || "!",
+
+    // Partner security bot (ItzMeekly) — cross-invited automatically:
+    // when Nox Busted joins a server it posts ItzMeekly's invite link
+    // there (and ItzMeekly does the same for Nox Busted).
+    partnerClientId: process.env.PARTNER_CLIENT_ID || "1555141717789909012",
+    partnerName: "ItzMeekly",
   },
 
   // =========================
@@ -108,8 +114,9 @@ export const botConfig = {
   // IMPORTANT: This is the SINGLE SOURCE OF TRUTH for all bot colors
   embeds: {
     colors: {
-      // Main brand colors.
-      primary: "#336699",
+      // Main brand colors. Shared "Dark Duo" theme with ItzMeekly:
+      // blurple accent on dark panels; red is reserved for security.
+      primary: "#5865F2",
       secondary: "#2F3136",
 
       // Standard status colors for success/error/warning/info messages.
@@ -157,7 +164,7 @@ export const botConfig = {
     },
     footer: {
       // Default footer text used in bot embeds.
-      text: "Titan Bot",
+      text: "Nox Busted",
       // Footer icon URL (null = no icon).
       icon: null,
     },
@@ -578,6 +585,12 @@ function normalizeCategoryKey(category) {
 
 export function getCommandPrefix() {
   return botConfig.commands?.prefix ?? "!";
+}
+
+export function getPartnerInviteLink() {
+  const clientId = botConfig.commands?.partnerClientId;
+  if (!clientId) return null;
+  return `https://discord.com/oauth2/authorize?client_id=${clientId}&permissions=8&scope=bot%20applications.commands`;
 }
 
 export function getBotOwners() {
