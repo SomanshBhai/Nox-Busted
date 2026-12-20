@@ -6,7 +6,9 @@ import {
   AI_PROVIDERS,
   AI_SYSTEM_PROMPT,
   chatWithAI,
+  chatWithAIFallback,
   getBotAiConfig,
+  getFallbackConfigs,
   maskApiKey,
   normalizeProvider,
 } from '../../utils/aiClient.js';
@@ -173,13 +175,24 @@ export default {
       }
 
       try {
-        const answer = await chatWithAI({
-          apiKey,
-          provider,
-          model: usingOwnKey ? undefined : botConfig.model,
-          message,
-          systemPrompt: AI_SYSTEM_PROMPT,
-        });
+        // Own key: single attempt. Bot key: primary, then fallback keys
+        // from other providers (AI_KEY_* in .env) until one answers.
+        const answer = usingOwnKey
+          ? await chatWithAI({
+              apiKey,
+              provider,
+              model: undefined,
+              message,
+              systemPrompt: AI_SYSTEM_PROMPT,
+            })
+          : await chatWithAIFallback(
+              [botConfig, ...getFallbackConfigs()].filter(
+                (c, i, arr) =>
+                  arr.findIndex((x) => x.provider === c.provider && x.apiKey === c.apiKey) === i,
+              ),
+              message,
+              AI_SYSTEM_PROMPT,
+            );
         if (!usingOwnKey) {
           await dbSet(client, usageKey, used + 1);
         }

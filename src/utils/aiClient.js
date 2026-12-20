@@ -49,6 +49,43 @@ export function getBotAiConfig() {
   };
 }
 
+// Fallback bot keys: AI_KEY_GROQ / AI_KEY_GOOGLE / AI_KEY_MISTRAL /
+// AI_KEY_NVIDIA / AI_KEY_OPENROUTER in .env. Tried in order when the
+// primary provider/key fails (rate-limited, invalid, model gone, ...).
+export function getFallbackConfigs() {
+  const out = [];
+  for (const p of AI_PROVIDERS) {
+    const key = (process.env[`AI_KEY_${p.toUpperCase()}`] || '').trim();
+    if (key) {
+      out.push({
+        provider: p,
+        apiKey: key,
+        model: PROVIDERS[p].defaultModel,
+        label: PROVIDERS[p].label,
+      });
+    }
+  }
+  return out;
+}
+
+export async function chatWithAIFallback(candidates, message, systemPrompt) {
+  let lastError = null;
+  for (const c of candidates) {
+    try {
+      return await chatWithAI({
+        apiKey: c.apiKey,
+        provider: c.provider,
+        model: c.model,
+        message,
+        systemPrompt,
+      });
+    } catch (error) {
+      lastError = error;
+    }
+  }
+  throw lastError || new Error('No AI provider configured.');
+}
+
 export function maskApiKey(key) {
   const k = String(key || '');
   return k.length > 4 ? `••••${k.slice(-4)}` : '••••';
