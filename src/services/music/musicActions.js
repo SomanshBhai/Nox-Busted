@@ -13,6 +13,7 @@ import {
     getQueuePageSize,
 } from './musicEmbeds.js';
 import { refreshPlayerMessage } from './playerHandler.js';
+import { getGuildConfig, setGuildConfig } from '../config/guildConfig.js';
 
 const YOUTUBE_URL_PATTERN = /(?:youtube\.com|youtu\.be)/i;
 const PLAYER_CONNECT_TIMEOUT_MS = 12_000;
@@ -512,6 +513,13 @@ export async function clearQueue(client, interaction) {
 export async function setTwentyFourSeven(client, interaction, enabled) {
     const guildData = getGuildMusicData(interaction.guild.id);
     guildData.twentyFourSeven = enabled;
+    // Persist so the setting survives player sessions (and restarts when
+    // a real database is configured). queueEnd re-hydrates from config.
+    try {
+        const cfg = await getGuildConfig(client, interaction.guild.id);
+        cfg.music24Seven = enabled;
+        await setGuildConfig(client, interaction.guild.id, cfg);
+    } catch { /* in-memory mode: guildData above still applies this session */ }
     return successEmbed(
         '24/7 Mode',
         enabled

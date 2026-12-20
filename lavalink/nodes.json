@@ -1,12 +1,5 @@
 [
   {
-    "host": "lavalinkv4.serenetia.com",
-    "port": 443,
-    "password": "https://seretia.link/discord",
-    "secure": true,
-    "name": "Serenetia"
-  },
-  {
     "host": "freelavalinkvinster.in",
     "port": 443,
     "password": "youshallnotpass",
@@ -26,5 +19,19 @@
     "password": "free",
     "secure": true,
     "name": "Trinium"
+  },
+  {
+    "host": "lava-v4.millohost.my.id",
+    "port": 443,
+    "password": "https://discord.gg/mjS5J2K3ep",
+    "secure": true,
+    "name": "Millohost"
+  },
+  {
+    "host": "nodelink.gdjkhp.com",
+    "port": 443,
+    "password": "youshallnotpass",
+    "secure": true,
+    "name": "GDjkhp"
   }
 ]

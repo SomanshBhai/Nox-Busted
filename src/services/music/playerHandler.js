@@ -176,6 +176,15 @@ export function setupPlayerHandler(client) {
                 guildData.playerChannelId = null;
             }
 
+            // Hydrate persisted 24/7 preference (survives player recreation).
+            try {
+                const { getGuildConfig } = await import('../config/guildConfig.js');
+                const cfg = await getGuildConfig(client, player.guildId);
+                if (typeof cfg?.music24Seven === 'boolean') {
+                    guildData.twentyFourSeven = cfg.music24Seven;
+                }
+            } catch { /* keep in-memory value */ }
+
             if (!guildData.twentyFourSeven) {
                 if (guildData.idleTimeout) {
                     clearTimeout(guildData.idleTimeout);
@@ -230,6 +239,14 @@ export function setupPlayerHandler(client) {
             const channel = client.channels.cache.get(guildData.playerChannelId);
             if (channel) {
                 channel.send(`Failed to play **${track?.info?.title || 'track'}**. Skipping...`).catch(() => null);
+            }
+        }
+        // Advance to the next queued track instead of stalling/dead air.
+        if (player.queue?.length > 0) {
+            try {
+                await player.play();
+            } catch (playError) {
+                logger.warn(`Auto-skip after track error failed: ${playError.message}`);
             }
         }
     });

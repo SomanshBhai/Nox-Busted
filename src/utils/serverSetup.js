@@ -320,6 +320,19 @@ export async function runAllrounderSetup(client, guild, themeKey = 'dark') {
     lines.push('⚠️ Join-to-Create setup failed — run `/jointocreate setup`.');
   }
 
+  // 24/7 music mode persisted (bot stays in voice between songs)
+  try {
+    const cfg = await getGuildConfig(client, guild.id);
+    if (cfg.music24Seven !== true) {
+      cfg.music24Seven = true;
+      await setGuildConfig(client, guild.id, cfg);
+    }
+    lines.push('✅ 24/7 music mode enabled — the bot stays in voice between songs');
+  } catch (error) {
+    logger.warn('Setup: 24/7 music mode failed:', error.message);
+    lines.push('⚠️ Could not enable 24/7 music mode — toggle it with `/music 247`.');
+  }
+
   lines.push('✅ Leveling is enabled by default — level-up cards post in your system channel.');
   return lines;
 }
