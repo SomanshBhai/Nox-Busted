@@ -1,5 +1,6 @@
 import { pgDb } from '../postgresDatabase.js';
 import { MemoryStorage } from '../memoryStorage.js';
+import { FileStorage } from '../fileStorage.js';
 import { logger } from '../logger.js';
 import { validateGuildConfigOrThrow } from '../schemas.js';
 
@@ -46,12 +47,25 @@ class DatabaseWrapper {
             }
         }
 
-        this.db = new MemoryStorage();
+        // No Postgres: use the persistent file store when writes are enabled
+        // (default) so data survives restarts; pure memory only if the file
+        // store cannot be created or PERSIST_FALLBACK=0.
+        let store = null;
+        if (process.env.PERSIST_FALLBACK !== '0') {
+            try {
+                store = new FileStorage();
+                logger.warn(`⚠️ PostgreSQL unavailable - using PERSISTENT FILE storage (${store.filePath}); data survives restarts. Set POSTGRES_URL for a real database.`);
+            } catch (error) {
+                logger.warn(`File storage unavailable (${error.message}); falling back to in-memory storage`);
+            }
+        }
+        this.db = store || new MemoryStorage();
         this.useFallback = true;
-        this.connectionType = 'memory';
-        this.degradedReason = 'POSTGRES_UNAVAILABLE';
-        logger.warn('⚠️ DATABASE DEGRADED MODE ENABLED - Using in-memory storage (data will be lost on restart)');
-        logger.warn('⚠️ Please check PostgreSQL connection and restart the bot when fixed');
+        this.connectionType = store ? 'file' : 'memory';
+        this.degradedReason = store ? 'POSTGRES_UNAVAILABLE_FILE_PERSISTENT' : 'POSTGRES_UNAVAILABLE';
+        if (!store) {
+            logger.warn('⚠️ DATABASE DEGRADED MODE ENABLED - Using in-memory storage (data will be lost on restart)');
+        }
         this.initialized = true;
         this.degradedModeWarningShown = true;
     }

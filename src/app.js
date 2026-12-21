@@ -95,7 +95,9 @@ class ItzNox extends Client {
       startupLog('Slash commands registration complete');
       
       const databaseMode = dbStatus.isDegraded
-        ? 'Optional in-memory mode (data resets after restart)'
+        ? (dbStatus.connectionType === 'file'
+            ? 'File fallback (persistent across restarts, no Postgres)'
+            : 'Optional in-memory mode (data resets after restart)')
         : 'Connected (persistent data enabled)';
       const handlerSummary = `${this.buttons.size} buttons, ${this.selectMenus.size} menus, ${this.modals.size} modals`;
       startupLog(
