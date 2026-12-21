@@ -29,12 +29,57 @@ export default {
     )
     .addSubcommand((sub) =>
       sub.setName('status').setDescription('See if a recording is running'),
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName('delete')
+        .setDescription('Delete the latest voice recording posted in this channel'),
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName('deleteall')
+        .setDescription('Delete all voice recordings by this bot in this channel (last 50 messages)'),
     ),
   category: 'Music',
 
   async execute(interaction, config, client) {
     const sub = interaction.options.getSubcommand();
     const guild = interaction.guild;
+
+    if (sub === 'delete' || sub === 'deleteall') {
+      await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+      try {
+        const messages = await interaction.channel.messages.fetch({ limit: 50 });
+        const recordings = messages.filter(
+          (m) =>
+            m.author.id === client.user.id &&
+            m.attachments.size > 0 &&
+            [...m.attachments.values()].some((a) => a.name.startsWith('recording-')),
+        );
+        const targets = sub === 'delete' ? recordings.first() : recordings;
+        if (!targets || (Array.isArray(targets) ? targets.length === 0 : false)) {
+          await interaction.editReply('No voice recordings by this bot were found in this channel.');
+          return;
+        }
+        const list = Array.isArray(targets) ? targets : [targets];
+        let deleted = 0;
+        for (const msg of list) {
+          try {
+            await msg.delete();
+            deleted += 1;
+          } catch { /* already gone / no permission */ }
+        }
+        await interaction.editReply(
+          deleted > 0
+            ? `🗑️ Deleted ${deleted} voice recording(s) from this channel.`
+            : 'Could not delete the recording(s) (missing Manage Messages permission?).',
+        );
+      } catch (error) {
+        logger.warn('Record delete failed:', error.message);
+        await interaction.editReply('Could not look up recordings in this channel.');
+      }
+      return;
+    }
 
     if (sub === 'status') {
       const state = getRecordingState(guild.id);
