@@ -7,26 +7,33 @@ const PROVIDERS = {
     endpoint: 'https://api.groq.com/openai/v1/chat/completions',
     // Cheap/fast chat model (low token burn); override with AI_MODEL.
     defaultModel: 'openai/gpt-oss-20b',
+    // Same-key fallback models, tried when the primary model fails,
+    // before moving on to the next provider candidate.
+    fallbackModels: ['qwen/qwen3.8-27b'],
     label: 'Groq',
   },
   google: {
     endpoint: 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions',
-    defaultModel: 'gemini-2.0-flash',
+    defaultModel: 'gemini-3.5-flash-lite',
+    fallbackModels: ['gemini-3.1-flash-lite'],
     label: 'Google AI Studio',
   },
   mistral: {
     endpoint: 'https://api.mistral.ai/v1/chat/completions',
-    defaultModel: 'mistral-small-latest',
+    defaultModel: 'ministral-8b-latest',
+    fallbackModels: ['mistral-small-latest'],
     label: 'Mistral',
   },
   nvidia: {
     endpoint: 'https://integrate.api.nvidia.com/v1/chat/completions',
-    defaultModel: 'meta/llama-3.3-70b-instruct',
+    defaultModel: 'qwen/qwen4-35b-a3b',
+    fallbackModels: [],
     label: 'NVIDIA NIM',
   },
   openrouter: {
     endpoint: 'https://openrouter.ai/api/v1/chat/completions',
-    defaultModel: 'meta-llama/llama-3.3-70b-instruct:free',
+    defaultModel: 'openrouter/free',
+    fallbackModels: ['google/gemma-4-31b-it:free'],
     label: 'OpenRouter',
   },
 };
@@ -72,6 +79,9 @@ export async function chatWithAIFallback(candidates, message, systemPrompt) {
   let lastError = null;
   for (const c of candidates) {
     try {
+      // chatWithAI tries this candidate's primary model, then its
+      // per-provider fallback models (same key), and only raises once
+      // every model for the candidate has failed.
       return await chatWithAI({
         apiKey: c.apiKey,
         provider: c.provider,
@@ -86,6 +96,20 @@ export async function chatWithAIFallback(candidates, message, systemPrompt) {
   throw lastError || new Error('No AI provider configured.');
 }
 
+// Models to try for one provider candidate, in order: the chosen primary
+// (explicit model arg — e.g. the AI_MODEL override on the primary
+// provider's bot config — or the provider default), followed by that
+// provider's fallback models. Duplicates are skipped.
+function modelsForProvider(provider, model) {
+  const config = PROVIDERS[normalizeProvider(provider)];
+  const primary = (model || '').trim() || config.defaultModel;
+  const models = [primary];
+  for (const m of config.fallbackModels || []) {
+    if (m && m !== primary) models.push(m);
+  }
+  return models;
+}
+
 export function maskApiKey(key) {
   const k = String(key || '');
   return k.length > 4 ? `••••${k.slice(-4)}` : '••••';
@@ -93,9 +117,25 @@ export function maskApiKey(key) {
 
 export async function chatWithAI({ apiKey, provider, model, message, systemPrompt }) {
   const p = normalizeProvider(provider);
-  const config = PROVIDERS[p];
-  const chosenModel = (model || '').trim() || config.defaultModel;
   if (!apiKey) throw new Error('No API key configured.');
+
+  // Try the primary model, then this provider's fallback models (same
+  // key); only raise after every model for this candidate has failed.
+  let lastError = null;
+  for (const m of modelsForProvider(p, model)) {
+    try {
+      return await callProviderModel({ apiKey, provider: p, model: m, message, systemPrompt });
+    } catch (error) {
+      lastError = error;
+    }
+  }
+  throw lastError || new Error('No API key configured.');
+}
+
+// Single chat attempt against one provider with one explicit model.
+async function callProviderModel({ apiKey, provider, model, message, systemPrompt }) {
+  const config = PROVIDERS[provider];
+  const chosenModel = model;
 
   const res = await fetch(config.endpoint, {
     method: 'POST',

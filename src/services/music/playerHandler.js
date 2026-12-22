@@ -253,6 +253,30 @@ export function setupPlayerHandler(client) {
 
     client.riffy.on('trackStuck', async (player, track, payload) => {
         logger.warn(`Track stuck in ${player.guildId} for "${track?.info?.title}" (${payload?.thresholdMs}ms)`);
+        // Lavalink fires trackStuck when audio freezes mid-song (node stall,
+        // dead stream). Without action the song hangs forever on silence —
+        // skip to the next track instead (same pattern as manual skip).
+        try {
+            const guildData = getGuildMusicData(player.guildId);
+            const now = Date.now();
+            if (guildData.lastStuckSkipAt && now - guildData.lastStuckSkipAt < 10000) {
+                return; // already skipping; ignore repeated stuck events
+            }
+            guildData.lastStuckSkipAt = now;
+            if (player.loop === 'track') {
+                player.setLoop('none'); // stop() would replay the stuck track
+            }
+            const hasNext = (player.queue?.length || 0) > 0;
+            player.stop();
+            if (hasNext && guildData.playerChannelId) {
+                const channel = client.channels.cache.get(guildData.playerChannelId);
+                if (channel) {
+                    channel.send(`⚠️ **${track?.info?.title || 'Track'}** got stuck — skipping to the next song.`).catch(() => null);
+                }
+            }
+        } catch (error) {
+            logger.warn(`Auto-skip after trackStuck failed: ${error.message}`);
+        }
     });
 }
 

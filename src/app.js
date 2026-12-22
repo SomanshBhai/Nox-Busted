@@ -62,11 +62,21 @@ class ItzNox extends Client {
       if (dbStatus.isDegraded) {
         logger.warn('');
         logger.warn('╔═══════════════════════════════════════════════════════╗');
-        logger.warn('║ ⚠️  DATABASE RUNNING IN DEGRADED MODE                 ║');
-        logger.warn('║                                                       ║');
-        logger.warn('║ Connection: In-Memory Storage (PostgreSQL unavailable)║');
-        logger.warn('║ Data Persistence: DISABLED - data lost on restart    ║');
-        logger.warn('║ Action Required: Fix PostgreSQL and restart bot      ║');
+        if (dbStatus.connectionType === 'file') {
+          // File fallback is persistent (JSON store survives restarts),
+          // so this is informational, not a data-loss warning.
+          logger.warn('║ DATABASE FILE FALLBACK MODE                           ║');
+          logger.warn('║                                                       ║');
+          logger.warn('║ Connection: JSON File Store (PostgreSQL unavailable)  ║');
+          logger.warn('║ Data Persistence: ENABLED - survives restarts         ║');
+          logger.warn('║ Note: Set POSTGRES_URL for a real database            ║');
+        } else {
+          logger.warn('║ ⚠️  DATABASE RUNNING IN DEGRADED MODE                 ║');
+          logger.warn('║                                                       ║');
+          logger.warn('║ Connection: In-Memory Storage (PostgreSQL unavailable)║');
+          logger.warn('║ Data Persistence: DISABLED - data lost on restart    ║');
+          logger.warn('║ Action Required: Fix PostgreSQL and restart bot      ║');
+        }
         logger.warn('╚═══════════════════════════════════════════════════════╝');
         logger.warn('');
       } else {
