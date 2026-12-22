@@ -12,6 +12,7 @@ import { getWelcomeConfig, updateWelcomeConfig } from './database.js';
 import { createEmbed } from './embeds.js';
 import botConfigDefault, { getColor } from '../config/bot.js';
 import { getGuildConfig, setGuildConfig } from '../services/config/guildConfig.js';
+import { buildTicketPanelPayload } from './ticketPanel.js';
 import {
   getServerCounters,
   saveServerCounters,
@@ -99,19 +100,12 @@ async function setupTicketPanel(client, guild, panelChannel, themeKey) {
   const ticketCat = await ensureCategoryByName(guild, minimal ? 'Tickets' : '🎫｜Tickets', 'ticket');
   const closedCat = await ensureCategoryByName(guild, minimal ? 'Closed Tickets' : '🔒｜Closed Tickets', 'closed');
   const panelMessage = 'Click the button below to create a support ticket.';
-  const embed = createEmbed({
-    title: 'Support Tickets',
-    description: panelMessage,
-    color: getColor('info'),
+  const payload = await buildTicketPanelPayload({
+    ticketPanelMessage: panelMessage,
+    panelDescription: panelMessage,
+    ticketButtonLabel: 'Create Ticket',
   });
-  const row = new ActionRowBuilder().addComponents(
-    new ButtonBuilder()
-      .setCustomId('create_ticket')
-      .setLabel('Create Ticket')
-      .setStyle(ButtonStyle.Primary)
-      .setEmoji('🎫'),
-  );
-  const sentPanel = await panelChannel.send({ embeds: [embed], components: [row] });
+  const sentPanel = await panelChannel.send(payload);
   const cfg = await getGuildConfig(client, guild.id);
   cfg.ticketCategoryId = ticketCat.channel.id;
   cfg.ticketClosedCategoryId = closedCat.channel.id;
@@ -119,6 +113,7 @@ async function setupTicketPanel(client, guild, panelChannel, themeKey) {
   cfg.ticketPanelChannelId = panelChannel.id;
   cfg.ticketPanelMessageId = sentPanel?.id || null;
   cfg.ticketPanelMessage = panelMessage;
+  cfg.panelDescription = panelMessage;
   cfg.ticketButtonLabel = 'Create Ticket';
   cfg.maxTicketsPerUser = 3;
   cfg.dmOnClose = true;

@@ -52,13 +52,16 @@ export function parseDuoFooter(text) {
 
 export function buildTurnEmbed({ sid, turn, by, topic, argument }) {
     const isNox = by === 'Nox';
+    const marker = duoFooter(sid, turn, by, topic);
     return new EmbedBuilder()
         .setColor(isNox ? 0x5865f2 : 0x8b1e2d)
         .setTitle(`⚔️ Duo Debate · Round ${Math.floor(turn / 2) + 1}`)
+        // Marker is the description's first line (always rendered) AND the
+        // footer — partners parse either, so a missing footer can't stall us.
         .setDescription(
-            `**${isNox ? '🔵 ItzNox' : '🔴 ItzMeekly'} ${isNox ? '(FOR)' : '(AGAINST)'}**\n${argument}`,
+            `${marker}\n**${isNox ? '🔵 ItzNox' : '🔴 ItzMeekly'} ${isNox ? '(FOR)' : '(AGAINST)'}**\n${argument}`,
         )
-        .setFooter({ text: duoFooter(sid, turn, by, topic) });
+        .setFooter({ text: marker });
 }
 
 export async function generateArgument({ side, topic, opponentText }) {
@@ -98,5 +101,5 @@ export async function replyWithTyping(channel, build) {
 }
 
 export function logDuo(...args) {
-    logger.info('[DuoDebate]', ...args);
+    if (process.env.DUO_DEBUG === '1') logger.info('[DuoDebate]', ...args);
 }

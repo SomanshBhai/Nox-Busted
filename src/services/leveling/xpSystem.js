@@ -7,6 +7,7 @@ import { formatLogLine } from '../../utils/logging/logEmbeds.js';
 import { Mutex } from '../../utils/mutex.js';
 import { wrapServiceBoundary } from '../../utils/errorHandler.js';
 import { createRankCard } from '../../utils/imageCards.js';
+import { resolveCardTheme } from './leveling.js';
 
 /**
  * Award XP to a member. Returns null when XP is skipped (disabled/invalid amount).
@@ -31,7 +32,7 @@ export const addXp = wrapServiceBoundary(async function addXp(client, guild, mem
     levelData.totalXp += xpToAdd;
     levelData.lastMessage = Date.now();
 
-    let xpNeededForNextLevel = getXpForLevel(levelData.level);
+    let xpNeededForNextLevel = getXpForLevel(levelData.level, config);
     let didLevelUp = false;
     const initialLevel = levelData.level;
 
@@ -39,12 +40,13 @@ export const addXp = wrapServiceBoundary(async function addXp(client, guild, mem
       levelData.xp -= xpNeededForNextLevel;
       levelData.level += 1;
       didLevelUp = true;
-      xpNeededForNextLevel = getXpForLevel(levelData.level);
+      xpNeededForNextLevel = getXpForLevel(levelData.level, config);
 
       logger.info(`🎉 ${member.user.tag} leveled up to level ${levelData.level} in ${guild.name}`);
 
-      if (config.roleRewards && config.roleRewards[levelData.level]) {
-        await awardRoleReward(guild, member, config.roleRewards[levelData.level], levelData.level);
+      const reward = config.roleRewards?.[levelData.level];
+      for (const roleId of (Array.isArray(reward) ? reward : (reward ? [reward] : []))) {
+        await awardRoleReward(guild, member, roleId, levelData.level);
       }
     }
 
@@ -80,7 +82,7 @@ export const addXp = wrapServiceBoundary(async function addXp(client, guild, mem
       level: levelData.level,
       xp: levelData.xp,
       totalXp: levelData.totalXp,
-      xpNeeded: getXpForLevel(levelData.level + 1),
+      xpNeeded: getXpForLevel(levelData.level + 1, config),
       leveledUp: didLevelUp,
     };
   });
@@ -112,8 +114,12 @@ async function awardRoleReward(guild, member, roleId, level) {
 
 async function sendLevelUpAnnouncement(guild, member, levelData, config) {
   try {
-    const levelUpChannel = config.levelUpChannel
-      ? guild.channels.cache.get(config.levelUpChannel)
+    // Explicit announceChannelId (incl. null = none) wins; legacy falls back to levelUpChannel/systemChannel.
+    const explicit = Object.prototype.hasOwnProperty.call(config, 'announceChannelId');
+    if (explicit && !config.announceChannelId) return;
+    const channelId = explicit ? config.announceChannelId : config.levelUpChannel;
+    const levelUpChannel = channelId
+      ? guild.channels.cache.get(channelId)
       : guild.systemChannel;
 
     if (!levelUpChannel || !levelUpChannel.isTextBased()) {
@@ -126,11 +132,14 @@ async function sendLevelUpAnnouncement(guild, member, levelData, config) {
       return;
     }
 
-    const message = config.levelUpMessage
+    const template = config.announceMessage || config.levelUpMessage || '{user} has leveled up to level {level}!';
+    const message = String(template)
       .replace(/{user}/g, member.toString())
+      .replace(/{username}/g, member.user.username)
       .replace(/{level}/g, levelData.level)
+      .replace(/{server}/g, guild.name)
       .replace(/{xp}/g, levelData.xp)
-      .replace(/{xpNeeded}/g, getXpForLevel(levelData.level + 1));
+      .replace(/{xpNeeded}/g, getXpForLevel(levelData.level + 1, config));
 
     // Lvly-style image card first; plain text message if generation fails.
     try {
@@ -139,8 +148,9 @@ async function sendLevelUpAnnouncement(guild, member, levelData, config) {
         displayName: member.displayName || member.user.username,
         level: levelData.level,
         xp: levelData.xp,
-        xpNeeded: getXpForLevel(levelData.level + 1),
+        xpNeeded: getXpForLevel(levelData.level + 1, config),
         mode: 'levelup',
+        theme: resolveCardTheme(config),
       });
       await levelUpChannel.send({
         content: message,

@@ -1,7 +1,7 @@
 import { SlashCommandBuilder, EmbedBuilder, MessageFlags } from 'discord.js';
 import { logger } from '../../utils/logger.js';
 import { ItzNoxError, ErrorTypes } from '../../utils/errorHandler.js';
-import { getUserLevelData, getLevelingConfig, getXpForLevel } from '../../services/leveling/leveling.js';
+import { getUserLevelData, getLevelingConfig, getXpForLevel, resolveCardTheme } from '../../services/leveling/leveling.js';
 
 import { InteractionHelper } from '../../utils/interactionHelper.js';
 import { createRankCard } from '../../utils/imageCards.js';
@@ -55,7 +55,7 @@ export default {
       totalXp: userData?.totalXp ?? 0
     };
 
-    const xpNeeded = getXpForLevel(safeUserData.level + 1);
+    const xpNeeded = getXpForLevel(safeUserData.level + 1, levelingConfig);
 
     // Lvly-style image rank card first; text progress embed if it fails.
     try {
@@ -66,6 +66,7 @@ export default {
         xp: safeUserData.xp,
         xpNeeded,
         mode: 'rank',
+        theme: resolveCardTheme(levelingConfig),
       });
       await InteractionHelper.safeEditReply(interaction, {
         content: `**${member.displayName}** — Level ${safeUserData.level}`,

@@ -29,6 +29,12 @@ import {
     formatPanelStatusField,
 } from '../../../utils/panelStatus.js';
 import { startDashboardSession } from '../../../utils/dashboardSession.js';
+import {
+    buildTicketPanelPayload,
+    normalizePanelColor,
+    normalizePanelImageUrl,
+    TICKET_PANEL_DEFAULTS,
+} from '../../../utils/ticketPanel.js';
 
 function buildButtonRow(guildConfig, guildId, disabled = false, panelStatus = null) {
     const dmEnabled = guildConfig.dmOnClose !== false;
@@ -61,6 +67,12 @@ function buildButtonRow(guildConfig, guildId, disabled = false, panelStatus = nu
             .setEmoji('🛡️')
             .setDisabled(disabled),
         new ButtonBuilder()
+            .setCustomId(`ticket_cfg_categories_toggle_${guildId}`)
+            .setLabel('Show Categories')
+            .setStyle(guildConfig.showCategories !== false ? ButtonStyle.Success : ButtonStyle.Danger)
+            .setEmoji(guildConfig.showCategories !== false ? '👁️' : '🙈')
+            .setDisabled(disabled),
+        new ButtonBuilder()
             .setCustomId(`ticket_cfg_delete_${guildId}`)
             .setLabel('Delete System')
             .setStyle(ButtonStyle.Danger)
@@ -79,21 +91,9 @@ async function persistPanelMessageId(client, guildId, guildConfig, messageId) {
     }
 }
 
-function buildPanelEmbed(config) {
-    return new EmbedBuilder()
-        .setTitle('Support Tickets')
-        .setDescription(config.ticketPanelMessage || 'Click the button below to create a support ticket.')
-        .setColor(getColor('info'));
-}
-
-function buildPanelButtonRow(config) {
-    return new ActionRowBuilder().addComponents(
-        new ButtonBuilder()
-            .setCustomId('create_ticket')
-            .setLabel(config.ticketButtonLabel || 'Create Ticket')
-            .setStyle(ButtonStyle.Primary)
-            .setEmoji('📩'),
-    );
+// Presentation lives in utils/ticketPanel.js; button customId stays `create_ticket`.
+async function buildPanelPayload(config) {
+    return buildTicketPanelPayload(config);
 }
 
 async function repostTicketPanel(client, guild, guildConfig, guildId) {
@@ -106,10 +106,7 @@ async function repostTicketPanel(client, guild, guildConfig, guildId) {
         );
     }
 
-    const sentPanel = await channel.send({
-        embeds: [buildPanelEmbed(guildConfig)],
-        components: [buildPanelButtonRow(guildConfig)],
-    });
+    const sentPanel = await channel.send(await buildPanelPayload(guildConfig));
 
     await persistPanelMessageId(client, guildId, guildConfig, sentPanel.id);
     return sentPanel;
@@ -160,6 +157,10 @@ function buildDashboardEmbed(config, guild, panelStatus = null, ticketStats = nu
             { name: 'Closed Tickets Category', value: closedCategory, inline: true },
             { name: '\u200B', value: '\u200B', inline: true },
             { name: 'Panel Message', value: panelMsg, inline: false },
+            { name: 'Panel Title', value: `\`${String(config.panelTitle || TICKET_PANEL_DEFAULTS.title).slice(0, 80)}\``, inline: true },
+            { name: 'Panel Color', value: `\`#${normalizePanelColor(config.panelColor).toString(16).padStart(6, '0').toUpperCase()}\``, inline: true },
+            { name: 'Panel Image', value: normalizePanelImageUrl(config.panelImage) ? `[Custom URL](${normalizePanelImageUrl(config.panelImage)})` : '`Generated banner`', inline: true },
+            { name: 'Show Categories', value: config.showCategories !== false ? 'Enabled' : 'Disabled', inline: true },
             { name: 'Button Label', value: btnLabel, inline: true },
             { name: 'Max Tickets/User', value: String(config.maxTicketsPerUser || 3), inline: true },
             { name: 'DM on Close', value: config.dmOnClose !== false ? 'Enabled' : 'Disabled', inline: true },
@@ -184,6 +185,11 @@ function buildSelectMenu(guildId) {
                 .setDescription('Change the message displayed on the ticket creation panel')
                 .setValue('panel_message')
                 .setEmoji('📝'),
+            new StringSelectMenuOptionBuilder()
+                .setLabel('Edit Panel Appearance')
+                .setDescription('Title, footer, accent color and banner image URL')
+                .setValue('panel_appearance')
+                .setEmoji('🎨'),
             new StringSelectMenuOptionBuilder()
                 .setLabel('Edit Button Label')
                 .setDescription('Change the label on the Create Ticket button')
@@ -244,10 +250,7 @@ async function updateLivePanel(client, guild, config, guildId) {
         }
         if (!panelStatus.exists || !panelStatus.message) return false;
 
-        await panelStatus.message.edit({
-            embeds: [buildPanelEmbed(config)],
-            components: [buildPanelButtonRow(config)],
-        });
+        await panelStatus.message.edit(await buildPanelPayload(config));
         return true;
     } catch (error) {
         logger.warn('Failed to update live ticket panel:', error.message);
@@ -289,12 +292,16 @@ export default {
                     customId === `ticket_cfg_repost_${guildId}` ||
                     customId === `ticket_cfg_dm_toggle_${guildId}` ||
                     customId === `ticket_cfg_staff_role_btn_${guildId}` ||
+                    customId === `ticket_cfg_categories_toggle_${guildId}` ||
                     customId === `ticket_cfg_delete_${guildId}`,
                 onSelect: async (selectInteraction) => {
                     const selectedOption = selectInteraction.values[0];
                     switch (selectedOption) {
                         case 'panel_message':
                             await handlePanelMessage(selectInteraction, interaction, guildConfig, guildId, client);
+                            break;
+                        case 'panel_appearance':
+                            await handlePanelAppearance(selectInteraction, interaction, guildConfig, guildId, client);
                             break;
                         case 'button_label':
                             await handleButtonLabel(selectInteraction, interaction, guildConfig, guildId, client);
@@ -326,6 +333,8 @@ export default {
                         await handleDmOnClose(btnInteraction, interaction, guildConfig, guildId, client);
                     } else if (btnInteraction.customId === `ticket_cfg_staff_role_btn_${guildId}`) {
                         await handleStaffRole(btnInteraction, interaction, guildConfig, guildId, client);
+                    } else if (btnInteraction.customId === `ticket_cfg_categories_toggle_${guildId}`) {
+                        await handleShowCategoriesToggle(btnInteraction, interaction, guildConfig, guildId, client);
                     } else if (btnInteraction.customId === `ticket_cfg_delete_${guildId}`) {
                         await handleDeleteSystem(btnInteraction, interaction, guildConfig, guildId, client);
                     }
@@ -378,6 +387,7 @@ async function handlePanelMessage(selectInteraction, rootInteraction, guildConfi
 
     const newMessage = submitted.fields.getTextInputValue('panel_msg_input').trim();
     guildConfig.ticketPanelMessage = newMessage;
+    guildConfig.panelDescription = newMessage;
     await setGuildConfig(client, guildId, guildConfig);
 
     const panelUpdated = await updateLivePanel(client, rootInteraction.guild, guildConfig, guildId);
@@ -396,6 +406,79 @@ async function handlePanelMessage(selectInteraction, rootInteraction, guildConfi
         flags: MessageFlags.Ephemeral,
     });
 
+    await refreshDashboard(rootInteraction, guildConfig, guildId, client);
+}
+
+async function handlePanelAppearance(selectInteraction, rootInteraction, guildConfig, guildId, client) {
+    const modal = new ModalBuilder()
+        .setCustomId('ticket_cfg_panel_appearance')
+        .setTitle('🎨 Edit Panel Appearance')
+        .addComponents(
+            new ActionRowBuilder().addComponents(
+                new TextInputBuilder().setCustomId('panel_title_input').setLabel('Panel Title').setStyle(TextInputStyle.Short)
+                    .setValue(guildConfig.panelTitle || TICKET_PANEL_DEFAULTS.title).setMaxLength(256).setRequired(true),
+            ),
+            new ActionRowBuilder().addComponents(
+                new TextInputBuilder().setCustomId('panel_desc_input').setLabel('Panel Description / Intro').setStyle(TextInputStyle.Paragraph)
+                    .setValue(guildConfig.panelDescription || guildConfig.ticketPanelMessage || TICKET_PANEL_DEFAULTS.intro).setMaxLength(2000).setRequired(true),
+            ),
+            new ActionRowBuilder().addComponents(
+                new TextInputBuilder().setCustomId('panel_footer_input').setLabel('Panel Footer').setStyle(TextInputStyle.Short)
+                    .setValue(guildConfig.panelFooter || TICKET_PANEL_DEFAULTS.footer).setMaxLength(500).setRequired(true),
+            ),
+            new ActionRowBuilder().addComponents(
+                new TextInputBuilder().setCustomId('panel_color_input').setLabel('Accent Color (hex, e.g. 5865F2)').setStyle(TextInputStyle.Short)
+                    .setValue(normalizePanelColor(guildConfig.panelColor).toString(16).padStart(6, '0').toUpperCase()).setMaxLength(7).setRequired(true),
+            ),
+            new ActionRowBuilder().addComponents(
+                new TextInputBuilder().setCustomId('panel_image_input').setLabel('Banner Image URL (blank = generated)').setStyle(TextInputStyle.Short)
+                    .setValue(normalizePanelImageUrl(guildConfig.panelImage) || '').setMaxLength(1000).setRequired(false)
+                    .setPlaceholder('https://... (leave blank for generated banner)'),
+            ),
+        );
+    await selectInteraction.showModal(modal);
+    const submitted = await selectInteraction.awaitModalSubmit({
+        filter: i => i.customId === 'ticket_cfg_panel_appearance' && i.user.id === selectInteraction.user.id,
+        time: 120_000,
+    }).catch(() => null);
+    if (!submitted) return;
+
+    const rawColor = submitted.fields.getTextInputValue('panel_color_input').trim();
+    if (!/^#?[0-9a-fA-F]{6}$/.test(rawColor)) {
+        await replyUserError(submitted, { type: ErrorTypes.VALIDATION, message: 'Panel color must be a 6-digit hex value, e.g. `5865F2`.' });
+        return;
+    }
+    const rawImage = submitted.fields.getTextInputValue('panel_image_input').trim();
+    const panelImage = rawImage ? normalizePanelImageUrl(rawImage) : null;
+    if (rawImage && !panelImage) {
+        await replyUserError(submitted, { type: ErrorTypes.VALIDATION, message: 'Panel image must be a valid http(s) URL, or blank for the generated banner.' });
+        return;
+    }
+
+    guildConfig.panelTitle = submitted.fields.getTextInputValue('panel_title_input').trim();
+    guildConfig.panelDescription = submitted.fields.getTextInputValue('panel_desc_input').trim();
+    guildConfig.ticketPanelMessage = guildConfig.panelDescription;
+    guildConfig.panelFooter = submitted.fields.getTextInputValue('panel_footer_input').trim();
+    guildConfig.panelColor = normalizePanelColor(rawColor);
+    guildConfig.panelImage = panelImage;
+    await setGuildConfig(client, guildId, guildConfig);
+    const panelUpdated = await updateLivePanel(client, rootInteraction.guild, guildConfig, guildId);
+    await submitted.reply({
+        embeds: [successEmbed('✅ Panel Appearance Updated', `Panel appearance saved.${panelUpdated ? '\nThe live ticket panel has also been refreshed.' : '\n> **Note:** The live panel could not be located. Use **Repost Panel** on the dashboard to restore it.'}`)],
+        flags: MessageFlags.Ephemeral,
+    });
+    await refreshDashboard(rootInteraction, guildConfig, guildId, client);
+}
+
+async function handleShowCategoriesToggle(btnInteraction, rootInteraction, guildConfig, guildId, client) {
+    await btnInteraction.deferUpdate();
+    guildConfig.showCategories = guildConfig.showCategories === false;
+    await setGuildConfig(client, guildId, guildConfig);
+    const panelUpdated = await updateLivePanel(client, rootInteraction.guild, guildConfig, guildId);
+    await btnInteraction.followUp({
+        embeds: [successEmbed('Panel Categories Updated', `Category blocks are **${guildConfig.showCategories ? 'shown' : 'hidden'}** on the panel.${panelUpdated ? '' : '\n> **Note:** The live panel could not be located. Use **Repost Panel** to restore it.'}`)],
+        flags: MessageFlags.Ephemeral,
+    });
     await refreshDashboard(rootInteraction, guildConfig, guildId, client);
 }
 
@@ -953,6 +1036,13 @@ async function handleDeleteSystem(btnInteraction, rootInteraction, guildConfig, 
         'ticketClosedCategoryId',
         'ticketPanelMessage',
         'ticketButtonLabel',
+        'panelTitle',
+        'panelDescription',
+        'panelFooter',
+        'panelColor',
+        'panelImage',
+        'showCategories',
+        'ticketCategories',
         'maxTicketsPerUser',
         'dmOnClose',
     ];

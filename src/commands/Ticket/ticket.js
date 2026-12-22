@@ -7,6 +7,7 @@ import { logger } from '../../utils/logger.js';
 import { handleInteractionError, replyUserError, ErrorTypes } from '../../utils/errorHandler.js';
 
 import ticketConfig from './modules/ticket_dashboard.js';
+import { buildTicketPanelPayload, normalizePanelColor, normalizePanelImageUrl } from '../../utils/ticketPanel.js';
 
 export default {
     data: new SlashCommandBuilder()
@@ -84,6 +85,36 @@ export default {
                         .setName("dm_on_close")
                         .setDescription("Send DM to user when their ticket is closed (default: true)")
                         .setRequired(false),
+                )
+                .addStringOption((option) =>
+                    option
+                        .setName("panel_title")
+                        .setDescription("Panel embed title (default: 🎫 Support Tickets)")
+                        .setRequired(false),
+                )
+                .addStringOption((option) =>
+                    option
+                        .setName("panel_footer")
+                        .setDescription("Panel embed footer text (optional)")
+                        .setRequired(false),
+                )
+                .addStringOption((option) =>
+                    option
+                        .setName("panel_color")
+                        .setDescription("Panel accent color hex, e.g. 5865F2 (default: blurple)")
+                        .setRequired(false),
+                )
+                .addStringOption((option) =>
+                    option
+                        .setName("panel_image")
+                        .setDescription("Banner image URL at panel bottom (optional; default generated)")
+                        .setRequired(false),
+                )
+                .addBooleanOption((option) =>
+                    option
+                        .setName("show_categories")
+                        .setDescription("Show category blocks on the panel (default: true)")
+                        .setRequired(false),
                 ),
         )
         .addSubcommand((subcommand) =>
@@ -136,25 +167,32 @@ const panelMessage = interaction.options.getString("panel_message") || "Click th
             const maxTicketsPerUser = interaction.options.getInteger("max_tickets_per_user") || 3;
 const dmOnClose = interaction.options.getBoolean("dm_on_close") !== false;
 
-            const setupEmbed = createEmbed({ 
-                title: "Support Tickets", 
-description: panelMessage,
-                color: getColor('info')
-            });
+            const panelTitle = interaction.options.getString("panel_title") || undefined;
+            const panelFooter = interaction.options.getString("panel_footer") || undefined;
+            const rawPanelColor = interaction.options.getString("panel_color")?.trim();
+            const rawPanelImage = interaction.options.getString("panel_image")?.trim();
+            const showCategories = interaction.options.getBoolean("show_categories") !== false;
 
-            const ticketButton = new ActionRowBuilder().addComponents(
-                new ButtonBuilder()
-                    .setCustomId("create_ticket")
-.setLabel(buttonLabel)
-                    .setStyle(ButtonStyle.Primary)
-                    .setEmoji("📩"),
-            );
+            if (rawPanelColor && !/^#?[0-9a-fA-F]{6}$/.test(rawPanelColor)) {
+                return await replyUserError(interaction, { type: ErrorTypes.VALIDATION, message: 'Panel color must be a 6-digit hex value, e.g. `5865F2`.' });
+            }
+            const panelImage = rawPanelImage ? normalizePanelImageUrl(rawPanelImage) : null;
+            if (rawPanelImage && !panelImage) {
+                return await replyUserError(interaction, { type: ErrorTypes.VALIDATION, message: 'Panel image must be a valid http(s) URL.' });
+            }
+            const panelConfig = {
+                ticketPanelMessage: panelMessage,
+                panelDescription: panelMessage,
+                ticketButtonLabel: buttonLabel,
+                ...(panelTitle ? { panelTitle } : {}),
+                ...(panelFooter ? { panelFooter } : {}),
+                panelColor: rawPanelColor ? normalizePanelColor(rawPanelColor) : undefined,
+                panelImage,
+                showCategories,
+            };
 
             try {
-                const sentPanel = await panelChannel.send({
-                    embeds: [setupEmbed],
-                    components: [ticketButton],
-                });
+                const sentPanel = await panelChannel.send(await buildTicketPanelPayload(panelConfig));
 
                 if (client.db && interaction.guildId) {
                     const currentConfig = existingConfig;
@@ -167,6 +205,12 @@ description: panelMessage,
                     currentConfig.ticketButtonLabel = buttonLabel;
                     currentConfig.maxTicketsPerUser = maxTicketsPerUser;
                     currentConfig.dmOnClose = dmOnClose;
+                    if (panelTitle) currentConfig.panelTitle = panelTitle;
+                    if (panelFooter) currentConfig.panelFooter = panelFooter;
+                    if (rawPanelColor) currentConfig.panelColor = normalizePanelColor(rawPanelColor);
+                    currentConfig.panelImage = panelImage;
+                    currentConfig.showCategories = showCategories;
+                    currentConfig.panelDescription = panelMessage;
 
                     await setGuildConfig(client, interaction.guildId, currentConfig);
                     logger.info('Ticket configuration saved', {

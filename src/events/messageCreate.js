@@ -1,6 +1,6 @@
 import { Events } from 'discord.js';
 import { logger } from '../utils/logger.js';
-import { getLevelingConfig, getUserLevelData } from '../services/leveling/leveling.js';
+import { getLevelingConfig, getUserLevelData, resolveXpPerMessage } from '../services/leveling/leveling.js';
 import { addXp } from '../services/leveling/xpSystem.js';
 import { checkRateLimit } from '../utils/rateLimiter.js';
 import { parsePrefixCommand } from '../utils/prefixParser.js';
@@ -219,7 +219,7 @@ async function handleLeveling(message, client) {
 
     const userData = await getUserLevelData(client, message.guild.id, message.author.id);
 
-    const cooldownTime = levelingConfig.xpCooldown || 60;
+    const cooldownTime = levelingConfig.xpCooldownSeconds ?? levelingConfig.xpCooldown ?? 20;
     const now = Date.now();
     const timeSinceLastMessage = now - (userData.lastMessage || 0);
 
@@ -227,8 +227,7 @@ async function handleLeveling(message, client) {
       return;
     }
 
-    const minXP = levelingConfig.xpRange?.min || levelingConfig.xpPerMessage?.min || 15;
-    const maxXP = levelingConfig.xpRange?.max || levelingConfig.xpPerMessage?.max || 25;
+    const { min: minXP, max: maxXP } = resolveXpPerMessage(levelingConfig);
 
     const safeMinXP = Math.max(1, minXP);
     const safeMaxXP = Math.max(safeMinXP, maxXP);
@@ -236,8 +235,8 @@ async function handleLeveling(message, client) {
     const xpToGive = Math.floor(Math.random() * (safeMaxXP - safeMinXP + 1)) + safeMinXP;
 
     let finalXP = xpToGive;
-    if (levelingConfig.xpMultiplier && levelingConfig.xpMultiplier > 1) {
-      finalXP = Math.floor(finalXP * levelingConfig.xpMultiplier);
+    if (levelingConfig.xpMultiplier && levelingConfig.xpMultiplier !== 1) {
+      finalXP = Math.max(1, Math.floor(finalXP * levelingConfig.xpMultiplier));
     }
 
     const result = await addXp(client, message.guild, message.member, finalXP);

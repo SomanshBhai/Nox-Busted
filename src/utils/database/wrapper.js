@@ -140,7 +140,11 @@ class DatabaseWrapper {
     }
 
     isAvailable() {
-        return this.db && !this.useFallback;
+        // True whenever a backing store is initialized — Postgres, the
+        // persistent JSON file fallback, or in-memory mode all serve
+        // reads/writes. Use isDegraded()/getConnectionType() when you need
+        // to know whether this is a real Postgres connection.
+        return Boolean(this.db);
     }
 
     getStatus() {

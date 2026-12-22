@@ -144,7 +144,44 @@ async function loadAvatarImage(user) {
   }
 }
 
-async function drawAvatar(ctx, user, cx, cy, r) {
+function isHex(v) { return typeof v === 'string' && /^#[0-9a-fA-F]{6}$/.test(v); }
+function mixWithWhite(hex, amt) {
+  const n = parseInt(hex.slice(1), 16);
+  const r = Math.round(((n >> 16) & 255) * (1 - amt) + 255 * amt);
+  const g = Math.round(((n >> 8) & 255) * (1 - amt) + 255 * amt);
+  const b = Math.round((n & 255) * (1 - amt) + 255 * amt);
+  return `rgb(${r},${g},${b})`;
+}
+
+// Custom card backgrounds: fetched+decoded once per URL (10 min TTL), 5s timeout, any failure -> generated art.
+const bgCache = new Map();
+async function loadCustomBackground(url) {
+  if (!url) return null;
+  const hit = bgCache.get(url);
+  if (hit && hit.expires > Date.now()) return hit.img;
+  try {
+    const res = await fetch(url, { signal: AbortSignal.timeout(5000) });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const buf = Buffer.from(await res.arrayBuffer());
+    if (!buf.length || buf.length > 8 * 1024 * 1024) throw new Error('background too large/empty');
+    const img = await loadImage(buf);
+    bgCache.set(url, { img, expires: Date.now() + 10 * 60 * 1000 });
+    return img;
+  } catch (e) {
+    logger.warn('Custom card background failed, using generated art:', e.message);
+    bgCache.set(url, { img: null, expires: Date.now() + 60 * 1000 });
+    return null;
+  }
+}
+
+function drawCover(ctx, img, W, H, regionH = H) {
+  const scale = Math.max(W / img.width, regionH / img.height);
+  const w = img.width * scale;
+  const h = img.height * scale;
+  ctx.drawImage(img, (W - w) / 2, (regionH - h) / 2, w, h);
+}
+
+async function drawAvatar(ctx, user, cx, cy, r, accent = '#5865F2', accentLight = '#22d3ee') {
   const img = await loadAvatarImage(user);
   ctx.save();
   ctx.beginPath();
@@ -157,8 +194,8 @@ async function drawAvatar(ctx, user, cx, cy, r) {
     ctx.drawImage(img, cx - w / 2, cy - h / 2, w, h);
   } else {
     const grad = ctx.createLinearGradient(cx - r, cy - r, cx + r, cy + r);
-    grad.addColorStop(0, '#5865F2');
-    grad.addColorStop(1, '#22d3ee');
+    grad.addColorStop(0, accent);
+    grad.addColorStop(1, accentLight);
     ctx.fillStyle = grad;
     ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
     const initial = String(user?.username || '?').trim().charAt(0).toUpperCase() || '?';
@@ -171,8 +208,8 @@ async function drawAvatar(ctx, user, cx, cy, r) {
   ctx.restore();
   // accent ring
   const ring = ctx.createLinearGradient(cx - r, cy - r, cx + r, cy + r);
-  ring.addColorStop(0, '#5865F2');
-  ring.addColorStop(1, '#22d3ee');
+  ring.addColorStop(0, accent);
+  ring.addColorStop(1, accentLight);
   ctx.beginPath();
   ctx.arc(cx, cy, r + 3, 0, Math.PI * 2);
   ctx.strokeStyle = ring;
@@ -201,51 +238,77 @@ async function encodePng(canvas) {
 }
 
 /**
- * Rank / level-up card (900x300).
- * mode: 'rank' | 'levelup'
+ * Rank / level-up card. theme: { backgroundUrl, accentColor, style: default|minimal|banner, opacity }
+ * default = generated night-forest (or custom bg full-bleed); minimal = clean dark, no art/bg;
+ * banner = 1200x360 wide art header (custom bg or generated) over a dark panel.
+ * Any custom-bg failure falls back to generated art; callers keep text/embed fallback.
  */
-export async function createRankCard({ user, displayName, level, xp, xpNeeded, mode = 'rank' }) {
+export async function createRankCard({ user, displayName, level, xp, xpNeeded, mode = 'rank', theme = null }) {
   ensureFonts();
-  const W = 900;
-  const H = 300;
+  const style = ['default', 'minimal', 'banner'].includes(theme?.style) ? theme.style : 'default';
+  const accent = isHex(theme?.accentColor) ? theme.accentColor : '#5865F2';
+  const accentLight = isHex(theme?.accentColor) ? mixWithWhite(theme.accentColor, 0.45) : '#22d3ee';
+  const overlay = Number.isFinite(Number(theme?.opacity)) ? Math.min(0.95, Math.max(0, Number(theme.opacity))) : 0.55;
+  const W = style === 'banner' ? 1200 : 900;
+  const H = style === 'banner' ? 360 : 300;
   const canvas = createCanvas(W, H);
   const ctx = canvas.getContext('2d');
-  drawBackground(ctx, W, H, user?.id || displayName);
 
-  await drawAvatar(ctx, user, 152, H / 2, 82);
+  if (style === 'minimal') {
+    ctx.fillStyle = '#0f172a'; ctx.fillRect(0, 0, W, H);
+    ctx.strokeStyle = accent; ctx.lineWidth = 4; roundRectPath(ctx, 6, 6, W - 12, H - 12, 18); ctx.stroke();
+  } else {
+    const custom = await loadCustomBackground(theme?.backgroundUrl);
+    if (custom && style === 'default') {
+      drawCover(ctx, custom, W, H);
+      ctx.fillStyle = `rgba(4,8,20,${overlay})`; ctx.fillRect(0, 0, W, H);
+    } else if (style === 'banner') {
+      if (custom) { drawCover(ctx, custom, W, H, 200); }
+      else { ctx.save(); ctx.beginPath(); ctx.rect(0, 0, W, 200); ctx.clip(); drawBackground(ctx, W, 320, user?.id || displayName); ctx.restore(); }
+      const fade = ctx.createLinearGradient(0, 120, 0, 360);
+      fade.addColorStop(0, 'rgba(4,8,20,0)'); fade.addColorStop(0.55, `rgba(4,8,20,${Math.max(overlay, 0.75)})`); fade.addColorStop(1, 'rgba(4,8,20,0.96)');
+      ctx.fillStyle = fade; ctx.fillRect(0, 0, W, H);
+    } else {
+      drawBackground(ctx, W, H, user?.id || displayName);
+    }
+  }
+
+  const rightX = W - 118;
+  const avatarCy = style === 'banner' ? H / 2 + 40 : H / 2;
+  await drawAvatar(ctx, user, 152, avatarCy, 82, accent, accentLight);
 
   const name = truncate(displayName || user?.username || 'User');
   const header = mode === 'levelup' ? 'LEVEL UP' : 'LEVEL';
   ctx.textAlign = 'left';
   ctx.textBaseline = 'alphabetic';
   try { ctx.letterSpacing = '6px'; } catch { /* older canvas */ }
-  ctx.fillStyle = '#67e8f9';
+  ctx.fillStyle = accentLight;
   ctx.font = `700 26px '${FONT_BOLD}', sans-serif`;
-  ctx.fillText(header, 272, 82);
+  ctx.fillText(header, 272, style === 'banner' ? 128 : 82);
   try { ctx.letterSpacing = '0px'; } catch { /* ignore */ }
 
-  fitFont(ctx, name, 420, 56, FONT_BOLD);
+  fitFont(ctx, name, style === 'banner' ? 620 : 420, 56, FONT_BOLD);
   ctx.fillStyle = '#ffffff';
-  ctx.fillText(name, 270, 142);
+  ctx.fillText(name, 270, style === 'banner' ? 188 : 142);
 
   ctx.font = `400 26px '${FONT_REGULAR}', sans-serif`;
   ctx.fillStyle = '#cbd5e1';
-  ctx.fillText(`${xp} / ${xpNeeded} XP`, 272, 184);
+  ctx.fillText(`${xp} / ${xpNeeded} XP`, 272, style === 'banner' ? 230 : 184);
 
   const progress = xpNeeded > 0 ? Math.max(0, Math.min(1, xp / xpNeeded)) : 0;
   const barX = 272;
-  const barY = 204;
-  const barW = 400;
+  const barY = style === 'banner' ? 250 : 204;
+  const barW = style === 'banner' ? 640 : 400;
   const barH = 16;
   ctx.fillStyle = 'rgba(255,255,255,0.14)';
   roundRectPath(ctx, barX, barY, barW, barH, 8);
   ctx.fill();
   if (progress > 0) {
     const grad = ctx.createLinearGradient(barX, 0, barX + barW, 0);
-    grad.addColorStop(0, '#5865F2');
-    grad.addColorStop(1, '#22d3ee');
+    grad.addColorStop(0, accent);
+    grad.addColorStop(1, accentLight);
     ctx.fillStyle = grad;
-    ctx.shadowColor = 'rgba(88,101,242,0.65)';
+    ctx.shadowColor = accent;
     ctx.shadowBlur = 12;
     roundRectPath(ctx, barX, barY, Math.max(barH, barW * progress), barH, 8);
     ctx.fill();
@@ -253,20 +316,20 @@ export async function createRankCard({ user, displayName, level, xp, xpNeeded, m
   }
   ctx.font = `400 21px '${FONT_REGULAR}', sans-serif`;
   ctx.fillStyle = '#94a3b8';
-  ctx.fillText(`Next: Level ${level + 1}`, 272, 252);
+  ctx.fillText(`Next: Level ${level + 1}`, 272, style === 'banner' ? 300 : 252);
 
   ctx.textAlign = 'center';
   try { ctx.letterSpacing = '8px'; } catch { /* ignore */ }
-  ctx.fillStyle = '#67e8f9';
+  ctx.fillStyle = accentLight;
   ctx.font = `700 24px '${FONT_BOLD}', sans-serif`;
-  ctx.fillText('LEVEL', 782, 96);
+  ctx.fillText('LEVEL', rightX, style === 'banner' ? 142 : 96);
   try { ctx.letterSpacing = '0px'; } catch { /* ignore */ }
   const lvlGrad = ctx.createLinearGradient(0, 110, 0, 230);
   lvlGrad.addColorStop(0, '#ffffff');
-  lvlGrad.addColorStop(1, '#a5b4fc');
+  lvlGrad.addColorStop(1, accentLight);
   ctx.fillStyle = lvlGrad;
   ctx.font = `700 118px '${FONT_BOLD}', sans-serif`;
-  ctx.fillText(String(level), 782, 222);
+  ctx.fillText(String(level), rightX, style === 'banner' ? 268 : 222);
 
   return encodePng(canvas);
 }

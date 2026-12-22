@@ -84,7 +84,7 @@ export async function insertVerificationAudit(record) {
             await db.initialize();
         }
 
-        if (db.isAvailable() && typeof pgDb.insertVerificationAudit === 'function') {
+        if (typeof pgDb.isAvailable === 'function' && pgDb.isAvailable() && typeof pgDb.insertVerificationAudit === 'function') {
             return await pgDb.insertVerificationAudit(record);
         }
 

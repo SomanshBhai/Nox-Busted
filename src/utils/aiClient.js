@@ -36,6 +36,37 @@ const PROVIDERS = {
     fallbackModels: ['google/gemma-4-31b-it:free'],
     label: 'OpenRouter',
   },
+  // Extra free-tier providers (live-verified endpoints + model IDs).
+  cerebras: {
+    endpoint: 'https://api.cerebras.ai/v1/chat/completions',
+    defaultModel: 'gpt-oss-120b',
+    fallbackModels: ['qwen-3.8-27b'],
+    label: 'Cerebras',
+  },
+  sambanova: {
+    endpoint: 'https://api.sambanova.ai/v1/chat/completions',
+    defaultModel: 'gemma-4-31B-it',
+    fallbackModels: ['gpt-oss-120b', 'MiniMax-M3.1-Flash'],
+    label: 'SambaNova',
+  },
+  zai: {
+    endpoint: 'https://api.z.ai/api/paas/v4/chat/completions',
+    defaultModel: 'glm-5.3-flash',
+    fallbackModels: ['glm-5.3-flashx'],
+    label: 'Z.ai',
+  },
+  chutes: {
+    endpoint: 'https://llm.chutes.ai/v1/chat/completions',
+    defaultModel: 'Qwen/Qwen3.8-27B-TEE',
+    fallbackModels: ['google/gemma-4-26B-A4B-it-TEE'],
+    label: 'Chutes',
+  },
+  kilo: {
+    endpoint: 'https://api.kilo.ai/api/gateway/chat/completions',
+    defaultModel: 'kilo-auto/free',
+    fallbackModels: ['nvidia/nemotron-3.5-super-vl:free', 'nvidia/nemotron-3.5-lightning:free'],
+    label: 'Kilo Gateway',
+  },
 };
 
 export const AI_PROVIDERS = Object.keys(PROVIDERS);
@@ -75,7 +106,7 @@ export function getFallbackConfigs() {
   return out;
 }
 
-export async function chatWithAIFallback(candidates, message, systemPrompt) {
+export async function chatWithAIFallback(candidates, message, systemPrompt, options = {}) {
   let lastError = null;
   for (const c of candidates) {
     try {
@@ -88,6 +119,7 @@ export async function chatWithAIFallback(candidates, message, systemPrompt) {
         model: c.model,
         message,
         systemPrompt,
+        maxTokens: options.maxTokens,
       });
     } catch (error) {
       lastError = error;
@@ -115,7 +147,7 @@ export function maskApiKey(key) {
   return k.length > 4 ? `••••${k.slice(-4)}` : '••••';
 }
 
-export async function chatWithAI({ apiKey, provider, model, message, systemPrompt }) {
+export async function chatWithAI({ apiKey, provider, model, message, systemPrompt, maxTokens }) {
   const p = normalizeProvider(provider);
   if (!apiKey) throw new Error('No API key configured.');
 
@@ -124,7 +156,7 @@ export async function chatWithAI({ apiKey, provider, model, message, systemPromp
   let lastError = null;
   for (const m of modelsForProvider(p, model)) {
     try {
-      return await callProviderModel({ apiKey, provider: p, model: m, message, systemPrompt });
+      return await callProviderModel({ apiKey, provider: p, model: m, message, systemPrompt, maxTokens });
     } catch (error) {
       lastError = error;
     }
@@ -133,9 +165,10 @@ export async function chatWithAI({ apiKey, provider, model, message, systemPromp
 }
 
 // Single chat attempt against one provider with one explicit model.
-async function callProviderModel({ apiKey, provider, model, message, systemPrompt }) {
+async function callProviderModel({ apiKey, provider, model, message, systemPrompt, maxTokens }) {
   const config = PROVIDERS[provider];
   const chosenModel = model;
+  const tokenBudget = Math.min(4000, Math.max(60, Number(maxTokens) || 600));
 
   const res = await fetch(config.endpoint, {
     method: 'POST',
@@ -151,7 +184,7 @@ async function callProviderModel({ apiKey, provider, model, message, systemPromp
         { role: 'system', content: systemPrompt },
         { role: 'user', content: message },
       ],
-      max_tokens: 600,
+      max_tokens: tokenBudget,
       temperature: 0.7,
     }),
     signal: AbortSignal.timeout(30000),
@@ -180,6 +213,6 @@ export const AI_KEY_GUIDE = [
   '5. Run `/ai setkey` here and paste it privately.',
   '',
   'With your own key your AI chat is unlimited (limited only by that provider). Without one, the bot key gives you **5 free chats per day**.',
-  'Other providers work too — set the provider in `/ai setkey` (Google AI Studio: https://aistudio.google.com/ · Mistral: https://console.mistral.ai/ · NVIDIA: https://build.nvidia.com/).',
+  'Other providers work too — set the provider in `/ai setkey` (Google AI Studio: https://aistudio.google.com/ · Mistral: https://console.mistral.ai/ · NVIDIA: https://build.nvidia.com/ · Cerebras: https://cloud.cerebras.ai/ · SambaNova: https://cloud.sambanova.ai/ · Z.ai: https://z.ai/ · Chutes: https://chutes.ai/ · Kilo: https://kilo.ai/).',
   '-# Your key is stored only on this bot\'s server and is never shown in chat (only its last 4 characters, masked). Use `/ai removekey` anytime to delete it.',
 ].join('\n');

@@ -12,7 +12,107 @@ const XP_MULTIPLIER = 1.5;
 const MAX_LEVEL = 1000;
 const MIN_LEVEL = 0;
 
-export function getXpForLevel(level) {
+export const LEVEL_MODES = ['xp', 'messages'];
+export const CARD_STYLES = ['default', 'minimal', 'banner'];
+export const DEFAULT_ANNOUNCE_MESSAGE = '{user} has leveled up to level {level}!';
+
+function validInt(v, min, max) {
+  const n = Number(v);
+  return Number.isInteger(n) && n >= min && n <= max ? n : null;
+}
+
+/** XP awarded per message as {min,max}; accepts legacy scalar/object/range shapes. */
+export function resolveXpPerMessage(cfg = {}) {
+  const src = cfg?.xpRange ?? cfg?.xpPerMessage;
+  if (typeof src === 'number' && Number.isFinite(src) && src >= 1) return { min: Math.floor(src), max: Math.floor(src) };
+  if (src && typeof src === 'object') {
+    let min = validInt(src.min, 1, 100000) ?? 15;
+    let max = validInt(src.max, 1, 100000) ?? 25;
+    if (min > max) [min, max] = [max, min];
+    return { min, max };
+  }
+  return { min: 15, max: 25 };
+}
+
+export function resolveCardTheme(cfg = {}) {
+  const t = (cfg?.cardTheme && typeof cfg.cardTheme === 'object') ? cfg.cardTheme : {};
+  const accentRaw = t.accentColor ?? cfg?.cardAccentColor ?? null;
+  const accentColor = typeof accentRaw === 'string' && /^#[0-9a-fA-F]{6}$/.test(accentRaw.trim()) ? accentRaw.trim().toLowerCase() : null;
+  const bgRaw = t.backgroundUrl ?? cfg?.cardBackgroundUrl ?? null;
+  let backgroundUrl = null;
+  if (typeof bgRaw === 'string' && bgRaw.trim()) {
+    try { const u = new URL(bgRaw.trim()); if (u.protocol === 'http:' || u.protocol === 'https:') backgroundUrl = u.href.slice(0, 500); } catch { /* invalid -> ignored */ }
+  }
+  const styleRaw = String(t.style ?? cfg?.cardStyle ?? 'default').toLowerCase();
+  const opacityRaw = Number(t.opacity ?? cfg?.cardOpacity ?? 0.55);
+  return {
+    backgroundUrl,
+    accentColor,
+    style: CARD_STYLES.includes(styleRaw) ? styleRaw : 'default',
+    opacity: Number.isFinite(opacityRaw) ? Math.min(0.95, Math.max(0, opacityRaw)) : 0.55,
+  };
+}
+
+/** Normalize role rewards (map {level:roleId} or list [{level,roleId}]) to the legacy map shape. */
+export function normalizeRoleRewards(input) {
+  const out = {};
+  if (Array.isArray(input)) {
+    for (const e of input) {
+      const lvl = validInt(e?.level, 0, MAX_LEVEL);
+      if (lvl !== null && typeof e?.roleId === 'string' && e.roleId) out[String(lvl)] = e.roleId;
+    }
+  } else if (input && typeof input === 'object') {
+    for (const [k, v] of Object.entries(input)) {
+      const lvl = validInt(k, 0, MAX_LEVEL);
+      const roleId = Array.isArray(v) ? v[0] : v;
+      if (lvl !== null && typeof roleId === 'string' && roleId) out[String(lvl)] = roleId;
+    }
+  }
+  return out;
+}
+
+/**
+ * Fill/validate all leveling config keys (additive, backward compatible).
+ * announceChannelId is only materialised when explicitly set or derivable from
+ * levelUpChannel, so legacy guilds keep the systemChannel fallback; an explicit
+ * announceChannelId:null means "no level-up announcement".
+ */
+export function normalizeLevelingConfig(input) {
+  const cfg = (input && typeof input === 'object') ? input : {};
+  const out = { ...cfg };
+  const range = resolveXpPerMessage(cfg);
+  out.xpPerMessage = range;
+  out.xpRange = range;
+  const cooldown = validInt(cfg.xpCooldownSeconds ?? cfg.xpCooldown, 0, 3600) ?? 20;
+  out.xpCooldown = cooldown;
+  out.xpCooldownSeconds = cooldown;
+  out.enabled = cfg.enabled !== false;
+  out.levelMode = LEVEL_MODES.includes(cfg.levelMode) ? cfg.levelMode : 'xp';
+  out.messagesNeededPerLevel = validInt(cfg.messagesNeededPerLevel, 1, 100000) ?? 100;
+  out.baseXpForLevel = validInt(cfg.baseXpForLevel, 1, 1000000); // null = legacy curve
+  const growth = Number(cfg.xpGrowth ?? cfg.xpMultiplierGrowth);
+  out.xpGrowth = (cfg.xpGrowth != null || cfg.xpMultiplierGrowth != null) && Number.isFinite(growth) && growth >= 1 && growth <= 5 ? growth : null;
+  const mult = Number(cfg.xpMultiplier);
+  out.xpMultiplier = Number.isFinite(mult) && mult > 0 ? mult : 1;
+  const announceMessage = (typeof cfg.announceMessage === 'string' && cfg.announceMessage.trim())
+    ? cfg.announceMessage.slice(0, 500)
+    : (typeof cfg.levelUpMessage === 'string' && cfg.levelUpMessage.trim() ? cfg.levelUpMessage.slice(0, 500) : DEFAULT_ANNOUNCE_MESSAGE);
+  out.announceMessage = announceMessage;
+  out.levelUpMessage = announceMessage;
+  if ('announceChannelId' in cfg) out.announceChannelId = cfg.announceChannelId || null;
+  else if (cfg.levelUpChannel) out.announceChannelId = cfg.levelUpChannel;
+  if ('levelUpChannel' in cfg) out.levelUpChannel = cfg.levelUpChannel || null;
+  else out.levelUpChannel = out.announceChannelId ?? null;
+  out.announceLevelUp = cfg.announceLevelUp !== false;
+  out.ignoredChannels = Array.isArray(cfg.ignoredChannels) ? cfg.ignoredChannels.filter(x => typeof x === 'string') : [];
+  out.ignoredRoles = Array.isArray(cfg.ignoredRoles) ? cfg.ignoredRoles.filter(x => typeof x === 'string') : [];
+  out.blacklistedUsers = Array.isArray(cfg.blacklistedUsers) ? cfg.blacklistedUsers.filter(x => typeof x === 'string') : [];
+  out.roleRewards = normalizeRoleRewards(cfg.roleRewards);
+  out.cardTheme = resolveCardTheme(cfg);
+  return out;
+}
+
+export function getXpForLevel(level, config) {
   if (!Number.isInteger(level) || level < 0 || level > MAX_LEVEL) {
     throw new ItzNoxError(
       `Invalid level: ${level}. Must be between ${MIN_LEVEL} and ${MAX_LEVEL}`,
@@ -20,10 +120,23 @@ export function getXpForLevel(level) {
       'The level must be a valid number.'
     );
   }
+  if (config) {
+    const cfg = normalizeLevelingConfig(config);
+    if (cfg.levelMode === 'messages') {
+      const { min, max } = resolveXpPerMessage(cfg);
+      const effectivePerMessage = ((min + max) / 2) * cfg.xpMultiplier;
+      return Math.max(1, Math.round(cfg.messagesNeededPerLevel * effectivePerMessage));
+    }
+    if (cfg.baseXpForLevel != null || cfg.xpGrowth != null) {
+      const base = cfg.baseXpForLevel ?? 100;
+      const growth = cfg.xpGrowth ?? 1.5;
+      return Math.max(1, Math.round(base * Math.pow(growth, level)));
+    }
+  }
   return 5 * Math.pow(level, 2) + 50 * level + 50;
 }
 
-export function getLevelFromXp(xp) {
+export function getLevelFromXp(xp, config) {
   if (!Number.isInteger(xp) || xp < 0) {
     throw new ItzNoxError(
       `Invalid XP: ${xp}`,
@@ -35,8 +148,8 @@ export function getLevelFromXp(xp) {
   let level = 0;
   let xpNeeded = 0;
   
-  while (xp >= getXpForLevel(level) && level < MAX_LEVEL) {
-    xpNeeded = getXpForLevel(level);
+  while (xp >= getXpForLevel(level, config) && level < MAX_LEVEL) {
+    xpNeeded = getXpForLevel(level, config);
     xp -= xpNeeded;
     level++;
   }
@@ -44,14 +157,14 @@ export function getLevelFromXp(xp) {
   return {
     level: Math.min(level, MAX_LEVEL),
     currentXp: xp,
-    xpNeeded: getXpForLevel(Math.min(level, MAX_LEVEL))
+    xpNeeded: getXpForLevel(Math.min(level, MAX_LEVEL), config)
   };
 }
 
-export function calculateTotalXp(level, currentXp = 0) {
+export function calculateTotalXp(level, currentXp = 0, config) {
   let total = currentXp;
   for (let i = 0; i < level; i++) {
-    total += getXpForLevel(i);
+    total += getXpForLevel(i, config);
   }
   return total;
 }
@@ -150,34 +263,10 @@ export function createLeaderboardEmbed(leaderboard, guild) {
 export async function getLevelingConfig(client, guildId) {
   try {
     const guildConfig = await getGuildConfig(client, guildId);
-    return guildConfig.leveling || {
-      enabled: true,
-      xpPerMessage: { min: 15, max: 25 },
-      xpCooldown: 20,
-      levelUpMessage: '{user} has leveled up to level {level}!',
-      levelUpChannel: null,
-      ignoredChannels: [],
-      ignoredRoles: [],
-      blacklistedUsers: [],
-      roleRewards: {},
-      announceLevelUp: true,
-      xpMultiplier: 1
-    };
+    return normalizeLevelingConfig(guildConfig.leveling || {});
   } catch (error) {
     logger.error(`Error getting leveling config for guild ${guildId}:`, error);
-    return {
-      enabled: true,
-      xpPerMessage: { min: 15, max: 25 },
-      xpCooldown: 20,
-      levelUpMessage: '{user} has leveled up to level {level}!',
-      levelUpChannel: null,
-      ignoredChannels: [],
-      ignoredRoles: [],
-      blacklistedUsers: [],
-      roleRewards: {},
-      announceLevelUp: true,
-      xpMultiplier: 1
-    };
+    return normalizeLevelingConfig({});
   }
 }
 
@@ -285,7 +374,23 @@ export async function saveLevelingConfig(client, guildId, config) {
       );
     }
 
-    guildConfig.leveling = config;
+    if (config.levelMode != null && !LEVEL_MODES.includes(config.levelMode)) {
+      throw new ItzNoxError('Level mode must be "xp" or "messages"', ErrorTypes.VALIDATION, 'Level mode must be xp or messages.');
+    }
+    if (config.cardTheme != null) {
+      const t = resolveCardTheme(config);
+      if (config.cardTheme.style != null && !CARD_STYLES.includes(String(config.cardTheme.style).toLowerCase())) {
+        throw new ItzNoxError('Invalid card style', ErrorTypes.VALIDATION, 'Card style must be default, minimal or banner.');
+      }
+      if (config.cardTheme.accentColor != null && config.cardTheme.accentColor !== null && !t.accentColor) {
+        throw new ItzNoxError('Invalid accent color', ErrorTypes.VALIDATION, 'Accent color must be a hex color like #5865F2.');
+      }
+      if (config.cardTheme.backgroundUrl != null && config.cardTheme.backgroundUrl !== null && !t.backgroundUrl) {
+        throw new ItzNoxError('Invalid card background URL', ErrorTypes.VALIDATION, 'Card background must be a valid http(s) URL.');
+      }
+    }
+
+    guildConfig.leveling = normalizeLevelingConfig(config);
     await setGuildConfig(client, guildId, guildConfig);
     
     logger.info(`Leveling config updated for guild ${guildId}`);
@@ -331,7 +436,7 @@ export async function addLevels(client, guildId, userId, levels) {
     }
 
     const newXp = 0;
-    const newTotalXp = calculateTotalXp(newLevel, newXp);
+    const newTotalXp = calculateTotalXp(newLevel, newXp, levelingConfig);
 
     userData.level = newLevel;
     userData.xp = newXp;
@@ -375,7 +480,7 @@ export async function removeLevels(client, guildId, userId, levels) {
     const newLevel = Math.max(MIN_LEVEL, userData.level - levels);
 
     const newXp = 0;
-    const newTotalXp = calculateTotalXp(newLevel, newXp);
+    const newTotalXp = calculateTotalXp(newLevel, newXp, levelingConfig);
 
     userData.level = newLevel;
     userData.xp = newXp;
@@ -418,7 +523,7 @@ export async function setUserLevel(client, guildId, userId, level) {
     const userData = await getUserLevelData(client, guildId, userId);
     
     const newXp = 0;
-    const newTotalXp = calculateTotalXp(level, newXp);
+    const newTotalXp = calculateTotalXp(level, newXp, levelingConfig);
 
     userData.level = level;
     userData.xp = newXp;

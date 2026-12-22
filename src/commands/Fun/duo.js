@@ -88,6 +88,7 @@ export default {
                     const embed = new EmbedBuilder()
                         .setColor(0x5865f2)
                         .setTitle('🛑 Duo Debate stopped')
+                        .setDescription(`DUO-DEBATE · id=${sid} · ENDED`)
                         .setFooter({ text: `DUO-DEBATE · id=${sid} · ENDED` });
                     await interaction.channel.send({ embeds: [embed] }).catch(() => null);
                 }
