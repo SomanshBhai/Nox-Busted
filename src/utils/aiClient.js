@@ -67,7 +67,31 @@ const PROVIDERS = {
     fallbackModels: ['nvidia/nemotron-3.5-super-vl:free', 'nvidia/nemotron-3.5-lightning:free'],
     label: 'Kilo Gateway',
   },
+  // Cloudflare Workers AI (OpenAI-compatible). Needs BOTH the API token
+  // (AI_KEY_CLOUDFLARE) and the account id (CLOUDFLARE_ACCOUNT_ID).
+  cloudflare: {
+    endpoint: 'https://api.cloudflare.com/client/v4/accounts/{account}/ai/v1/chat/completions',
+    defaultModel: '@cf/qwen/qwen3.8-27b',
+    fallbackModels: ['@cf/openai/gpt-oss-20b'],
+    label: 'Cloudflare Workers AI',
+    requiresAccountId: true,
+  },
 };
+
+// Some providers need an extra id in their endpoint (Cloudflare's account).
+function endpointFor(config) {
+  if (!config.endpoint.includes('{account}')) return config.endpoint;
+  const account = (process.env.CLOUDFLARE_ACCOUNT_ID || '').trim();
+  return config.endpoint.replace('{account}', account);
+}
+
+function missingProviderSetup(p) {
+  const config = PROVIDERS[p];
+  if (config?.requiresAccountId && !(process.env.CLOUDFLARE_ACCOUNT_ID || '').trim()) {
+    return 'Missing CLOUDFLARE_ACCOUNT_ID.';
+  }
+  return null;
+}
 
 export const AI_PROVIDERS = Object.keys(PROVIDERS);
 export const AI_FREE_DAILY_LIMIT = Number(process.env.AI_FREE_DAILY_LIMIT || 5) || 5;
@@ -94,7 +118,8 @@ export function getFallbackConfigs() {
   const out = [];
   for (const p of AI_PROVIDERS) {
     const key = (process.env[`AI_KEY_${p.toUpperCase()}`] || '').trim();
-    if (key) {
+    // Skip providers that still need an extra id (Cloudflare account).
+    if (key && !missingProviderSetup(p)) {
       out.push({
         provider: p,
         apiKey: key,
@@ -169,8 +194,10 @@ async function callProviderModel({ apiKey, provider, model, message, systemPromp
   const config = PROVIDERS[provider];
   const chosenModel = model;
   const tokenBudget = Math.min(4000, Math.max(60, Number(maxTokens) || 600));
+  const setupIssue = missingProviderSetup(provider);
+  if (setupIssue) throw new Error(`${config.label}: ${setupIssue}`);
 
-  const res = await fetch(config.endpoint, {
+  const res = await fetch(endpointFor(config), {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${apiKey}`,
@@ -213,6 +240,6 @@ export const AI_KEY_GUIDE = [
   '5. Run `/ai setkey` here and paste it privately.',
   '',
   'With your own key your AI chat is unlimited (limited only by that provider). Without one, the bot key gives you **5 free chats per day**.',
-  'Other providers work too — set the provider in `/ai setkey` (Google AI Studio: https://aistudio.google.com/ · Mistral: https://console.mistral.ai/ · NVIDIA: https://build.nvidia.com/ · Cerebras: https://cloud.cerebras.ai/ · SambaNova: https://cloud.sambanova.ai/ · Z.ai: https://z.ai/ · Chutes: https://chutes.ai/ · Kilo: https://kilo.ai/).',
+  'Other providers work too — set the provider in `/ai setkey` (Google AI Studio: https://aistudio.google.com/ · Mistral: https://console.mistral.ai/ · NVIDIA: https://build.nvidia.com/ · Cerebras: https://cloud.cerebras.ai/ · SambaNova: https://cloud.sambanova.ai/ · Z.ai: https://z.ai/ · Chutes: https://chutes.ai/ · Kilo: https://kilo.ai/ · Cloudflare Workers AI: https://developers.cloudflare.com/workers-ai/ — also needs CLOUDFLARE_ACCOUNT_ID in .env).',
   '-# Your key is stored only on this bot\'s server and is never shown in chat (only its last 4 characters, masked). Use `/ai removekey` anytime to delete it.',
 ].join('\n');

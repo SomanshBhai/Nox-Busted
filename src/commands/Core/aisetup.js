@@ -110,7 +110,7 @@ export default {
         const planId = storePendingPlan(interaction.user.id, interaction.guildId, plan);
         const embed = createEmbed({
           title: '🤖 AI Server Blueprint — which bot(s) should build it?',
-          description: `${summary}\n\n**Pick the scope below.** Buttons are for you only.`,
+          description: `${summary}\n\n♻️ Existing server? Matching roles/channels are **reused and moved into place — nothing is deleted**, no duplicates.\n\n**Pick the scope below.** Buttons are for you only.`,
           color: 'primary',
         });
         const row = new ActionRowBuilder().addComponents(

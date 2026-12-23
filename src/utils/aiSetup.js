@@ -37,6 +37,40 @@ export function sanitizeChannelName(name) {
         .slice(0, 90) || 'channel';
 }
 
+/** Loose key for matching an existing server's names against a blueprint. */
+export function matchKey(name) {
+    return String(name ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
+}
+
+function stemToken(word) {
+    const aliases = { info: 'information', infos: 'information', help: 'support', administrator: 'admin' };
+    const w = aliases[word] || word;
+    return w.length > 3 && w.endsWith('s') ? w.slice(0, -1) : w;
+}
+
+function nameTokens(name) {
+    return [...new Set(
+        String(name ?? '').toLowerCase().match(/[a-z0-9]+/g)?.filter((w) => w.length > 1).map(stemToken) || [],
+    )];
+}
+
+/**
+ * True when two names very likely refer to the same thing on an existing
+ * server: exact after stripping emoji/punctuation, or the smaller word
+ * set fully contained in the larger (welcome ≈ 👋welcome,
+ * general-chat ≈ general, 📢 Information ≈ info).
+ */
+export function namesLikelySame(a, b) {
+    const ka = matchKey(a);
+    const kb = matchKey(b);
+    if (ka && ka === kb) return true;
+    const ta = nameTokens(a);
+    const tb = nameTokens(b);
+    if (!ta.length || !tb.length) return false;
+    const [small, large] = ta.length <= tb.length ? [ta, tb] : [tb, ta];
+    return small.every((w) => large.includes(w));
+}
+
 function asArray(value) {
     return Array.isArray(value) ? value : [];
 }
@@ -312,14 +346,43 @@ export function summarizeServerPlan(plan) {
 function findTextChannel(guild, name, fallbackIncludes) {
     const wanted = sanitizeChannelName(name);
     const all = [...guild.channels.cache.values()];
-    const byExact = all.find((c) => c.name.toLowerCase() === wanted && (c.isTextBased?.() || c.type === ChannelType.GuildText));
+    const isTexty = (c) => c.isTextBased?.() || c.type === ChannelType.GuildText;
+    const byExact = all.find((c) => c.name.toLowerCase() === wanted && isTexty(c));
     if (byExact) return byExact;
+    const byLikely = all.find((c) => isTexty(c) && namesLikelySame(wanted, c.name));
+    if (byLikely) return byLikely;
     if (fallbackIncludes) {
         return all.find(
             (c) => c.type === ChannelType.GuildText && c.name.toLowerCase().includes(fallbackIncludes),
         );
     }
     return null;
+}
+
+function findExistingCategory(guild, name) {
+    const cats = [...guild.channels.cache.values()].filter((c) => c.type === ChannelType.GuildCategory);
+    return (
+        cats.find((c) => c.name.toLowerCase() === String(name).toLowerCase())
+        || cats.find((c) => namesLikelySame(name, c.name))
+        || null
+    );
+}
+
+function channelTypeCompatible(plannedType, channel) {
+    if (plannedType === 'voice') return channel.type === ChannelType.GuildVoice;
+    if (plannedType === 'forum') return channel.type === ChannelType.GuildForum || channel.type === ChannelType.GuildText;
+    if (plannedType === 'announcement') return channel.type === ChannelType.GuildNews || channel.type === ChannelType.GuildText;
+    return channel.type === ChannelType.GuildText || channel.type === ChannelType.GuildNews;
+}
+
+function findExistingChannel(guild, planned, claimedIds) {
+    const all = [...guild.channels.cache.values()].filter(
+        (c) => c.type !== ChannelType.GuildCategory && !claimedIds.has(c.id),
+    );
+    return (
+        all.find((c) => namesLikelySame(planned.name, c.name) && channelTypeCompatible(planned.type, c))
+        || null
+    );
 }
 
 /**
@@ -340,7 +403,7 @@ export async function applyServerPlan(client, guild, plan) {
         } else {
             const createdRoles = [];
             for (const role of plan.roles) {
-                const exists = guild.roles.cache.some((r) => r.name.toLowerCase() === role.name.toLowerCase());
+                const exists = guild.roles.cache.some((r) => r.id !== guild.roles.everyone?.id && namesLikelySame(role.name, r.name));
                 if (exists) continue;
                 try {
                     const created = await guild.roles.create({
@@ -367,10 +430,10 @@ export async function applyServerPlan(client, guild, plan) {
     let createdCats = 0;
     let createdChannels = 0;
     let reused = 0;
+    let moved = 0;
+    const claimedIds = new Set();
     for (const cat of plan.categories) {
-        let category = guild.channels.cache.find(
-            (c) => c.type === ChannelType.GuildCategory && c.name.toLowerCase() === cat.name.toLowerCase(),
-        );
+        let category = findExistingCategory(guild, cat.name);
         if (!category) {
             try {
                 category = await guild.channels.create({
@@ -385,11 +448,21 @@ export async function applyServerPlan(client, guild, plan) {
             }
         }
         for (const ch of cat.channels) {
-            const existing = guild.channels.cache.find(
-                (c) => c.name.toLowerCase() === ch.name && c.parentId === category.id,
-            );
+            // Existing-server friendly: reuse a likely-matching channel
+            // anywhere in the guild and move it under this category
+            // instead of creating a duplicate. Nothing is ever deleted.
+            const existing = findExistingChannel(guild, ch, claimedIds);
             if (existing) {
+                claimedIds.add(existing.id);
                 reused += 1;
+                if (existing.parentId !== category.id) {
+                    try {
+                        await existing.setParent(category.id, { lockPermissions: false });
+                        moved += 1;
+                    } catch (error) {
+                        logger.warn(`AI setup: moving channel "${existing.name}" failed: ${error?.message || error}`);
+                    }
+                }
                 continue;
             }
             const type =
@@ -408,24 +481,26 @@ export async function applyServerPlan(client, guild, plan) {
                         { id: guild.roles.everyone.id, deny: [PermissionFlagsBits.SendMessages] },
                     ];
                 }
+                let createdChannel = null;
                 try {
-                    await guild.channels.create(payload);
+                    createdChannel = await guild.channels.create(payload);
                 } catch (error) {
                     // Announcement (news) channels only exist in Community
                     // servers — fall back to a normal text channel there.
                     if (type === ChannelType.GuildNews) {
-                        await guild.channels.create({ ...payload, type: ChannelType.GuildText });
+                        createdChannel = await guild.channels.create({ ...payload, type: ChannelType.GuildText });
                     } else {
                         throw error;
                     }
                 }
+                if (createdChannel?.id) claimedIds.add(createdChannel.id);
                 createdChannels += 1;
             } catch (error) {
                 logger.warn(`AI setup: channel "${ch.name}" failed: ${error?.code || ''} ${error?.message || error}`);
             }
         }
     }
-    lines.push(`✅ Built **${plan.categories.length}** categories · **${createdChannels}** new channels · ${reused} reused${createdCats ? '' : ''}`);
+    lines.push(`✅ Built **${plan.categories.length}** categories · **${createdChannels}** new channels · ${reused} reused${moved ? ` · ${moved} moved into place` : ''} · nothing deleted`);
 
     // Welcome system
     if (plan.welcome) {
